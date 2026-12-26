@@ -9,7 +9,7 @@
 | 6 Python release-tool tests | Passed |
 | Linux AArch64 musl cross-build | Passed: Rust 1.94.0, Zig 0.15.2, cargo-zigbuild 0.25.1 |
 | ZIP contents / ELF architecture and static linkage / embedded version / SHA256 | Passed |
-| GitHub Actions | Workflow prepared and YAML parsed locally; not run on GitHub (repository not yet published) |
+| GitHub Actions | [Passed on GitHub](https://github.com/NewFolk/yajarvis-plugin-openclaw/actions/runs/52022006749): tests, ARM64 build, package verification and prerelease publication; downloaded ZIP independently verified |
 | Actual Station Midi, YaJarvis 0.11.7 | **Pending** |
 
 The Rust compiler reports the pre-existing rustls ring provider deprecation warning about lack of post-quantum algorithms. Certificate/hostname checks remain enabled. No real OpenClaw task was submitted by these tests.
