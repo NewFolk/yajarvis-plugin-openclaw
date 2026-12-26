@@ -1,0 +1,33 @@
+# Verification and hardware acceptance
+
+## Current candidate 0.2.3-dev.1 (2026-12-26)
+
+| Check | Result |
+|---|---|
+| 21 Rust unit and WebSocket mock tests | Passed on macOS, locked/offline |
+| 1 native framed RPC subprocess integration test | Passed; simulated host reports active then idle without `dialog.ended`, exactly one speech request after grace |
+| 6 Python release-tool tests | Passed |
+| Linux AArch64 musl cross-build | Passed: Rust 1.94.0, Zig 0.15.2, cargo-zigbuild 0.25.1 |
+| ZIP contents / ELF architecture and static linkage / embedded version / SHA256 | Passed |
+| GitHub Actions | Workflow prepared and YAML parsed locally; not run on GitHub (repository not yet published) |
+| Actual Station Midi, YaJarvis 0.11.7 | **Pending** |
+
+The Rust compiler reports the pre-existing rustls ring provider deprecation warning about lack of post-quantum algorithms. Certificate/hostname checks remain enabled. No real OpenClaw task was submitted by these tests.
+
+## Previous version 0.2.2
+
+On 2026-12-26 the user confirmed real Gateway 2026.11.12 protocol 4 connectivity, pairing, list of agents, submission and completion of a long task, and a subsequent audible deferred notification on Station Midi (YaJarvis 0.11.5). Two prior native speech timeouts were observed; their cause remains unresolved. This is basic hardware acceptance, not proof of guaranteed playback. A new dev binary must be tested separately.
+
+## Acceptance on the station (read-only tasks)
+
+Install the candidate ZIP over `openclaw-async`, verify the displayed version and that token, device pairing and settings survived. Do not remove the plugin or reset pairing just to update. Record the date, exact YaJarvis, OpenClaw and plugin versions; do not include private payloads or credentials.
+
+- [ ] Connection and agent check succeeds without new pairing; existing routes and settings intact.
+- [ ] Built-in GPT-Live handles ordinary dialogue without calling OpenClaw.
+- [ ] Read-only task returns immediate or deferred result correctly; explicit agent and default agent both work.
+- [ ] With inline wait set to 0, request a harmless longer task (e.g. ask for a read-only system status/report). Continue another conversation. A pending notification must not interrupt that conversation; after closure it should speak if core/voice provider is available. Look for `dialog/probe` when busy state is detected or recovered.
+- [ ] Repeat with `ready` and `summary` intentionally, verify `off` does not announce. Check that `openclaw_result` obtains the same existing task (no duplicate submission). Test short inline result: no later duplicate notification.
+- [ ] Verify ordinary Alice/Jarvis operation after the task. Test DND/interruption behavior rather than claiming delivery is guaranteed.
+- [ ] Reinstall candidate/final without uninstall; pairing and saved jobs survive. If speech fails, get status and logs; do not repeat original action.
+
+If any item fails, leave release as development, record logs without secrets and increment candidate number after fixes. Stable promotion requires explicit owner confirmation and the actual final version package must be rebuilt from the accepted source. A source change beyond version/notes needs another candidate test.

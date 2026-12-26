@@ -1,0 +1,35 @@
+[package]
+name = "yajarvis-openclaw-async"
+version = "0.2.3-dev.1"
+edition = "2024"
+license = "MIT"
+
+[[bin]]
+name = "plugin"
+path = "src/main.rs"
+
+[dependencies]
+jarvis-plugin-sdk = { git = "https://github.com/newfpv/YaJarvis", rev = "0579333ac0a88e214e02de75b6ad25a8e2111674", features = ["process"] }
+tokio = { version = "1", features = ["rt", "macros", "net", "sync", "time", "io-util"] }
+tokio-tungstenite = { version = "0.28", default-features = false, features = ["connect", "handshake", "rustls-tls-webpki-roots"] }
+rustls = { version = "0.23", default-features = false, features = ["std", "ring", "tls12"] }
+rustls-pemfile = "2"
+webpki-roots = "0.26"
+futures-util = { version = "0.3", features = ["sink"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+url = "2"
+ed25519-dalek = { version = "2", features = ["rand_core"] }
+rand_core = { version = "0.6", features = ["getrandom"] }
+sha2 = "0.10"
+base64 = "0.22"
+uuid = { version = "1", features = ["v4"] }
+
+[dev-dependencies]
+tempfile = "3"
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+strip = true

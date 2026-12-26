@@ -1,0 +1,22 @@
+# Local-only instructions, configurations, archives and build output
+/AGENTS.md
+/.local/
+/docs/LOCAL_SETUP.md
+/target/
+/dist/
+/.cargo-home/
+.DS_Store
+__pycache__/
+*.pyc
+*.log
+.env
+.env.*
+# Runtime credentials and private task records; never commit them
+**/device-key.bin
+**/device-token.json
+**/jobs.json
+**/.openclaw-*.tmp
+*.pem
+*.key
+*.p12
+*.pfx
