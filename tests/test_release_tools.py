@@ -7,12 +7,14 @@ import struct
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 import version
 import package
+import release_policy
 
 
 class VersionTests(unittest.TestCase):
@@ -31,8 +33,49 @@ class VersionTests(unittest.TestCase):
     def test_next_dev_version(self):
         self.assertEqual(version.next_development("0.2.2"), "0.2.3-dev.1")
         self.assertEqual(version.next_development("0.2.3-dev.1"), "0.2.3-dev.2")
+        self.assertEqual(version.next_development("0.2.3-rc.1", "## 0.2.3-dev.3 — Dev\n"), "0.2.3-dev.4")
+        self.assertEqual(version.next_rc("0.2.3-dev.4", "## 0.2.3-rc.1 — RC\n"), "0.2.3-rc.2")
+        self.assertEqual(version.next_rc("0.2.3-dev.1"), "0.2.3-rc.1")
+        self.assertEqual(version.stable_version("0.2.3-rc.2"), "0.2.3")
         with self.assertRaises(ValueError):
-            version.next_development("0.2.3-rc.1")
+            version.stable_version("0.2.3-dev.1")
+        with self.assertRaises(ValueError):
+            version.next_rc("0.2.3")
+
+    def test_release_phase_gates(self):
+        release_policy.check_phase("0.2.5-dev.1", "verify")
+        release_policy.check_phase("0.2.5-rc.1", "rc")
+        release_policy.check_phase("0.2.5", "stable", "v0.2.5-rc.1")
+        for ver, phase, approved in [("0.2.5-dev.1", "rc", ""), ("0.2.5-beta.1", "rc", ""), ("0.2.5", "rc", ""), ("0.2.5", "stable", ""), ("0.2.5", "stable", "v0.2.5-dev.1"), ("0.2.5", "stable", "v0.2.4-rc.1")]:
+            with self.subTest(ver=ver, phase=phase, approved=approved), self.assertRaises(ValueError):
+                release_policy.check_phase(ver, phase, approved)
+
+    def test_promotion_metadata_only_version(self):
+        for path in ("Cargo.toml", "Cargo.lock", "plugin.json"):
+            raw = (ROOT / path).read_text()
+            normalized = release_policy.normalize_version(path, raw)
+            with tempfile.TemporaryDirectory() as d:
+                root = Path(d)
+                for name in ("Cargo.toml", "Cargo.lock", "plugin.json"):
+                    shutil.copyfile(ROOT / name, root / name)
+                version.set_version(root, "9.8.7-rc.1")
+                self.assertEqual(normalized, release_policy.normalize_version(path, (root / path).read_text()))
+
+    def test_promotion_rejects_changed_code_or_dependencies(self):
+        tag = "v0.2.5-rc.1"
+        with patch.object(release_policy, "git", return_value="src/main.rs\n"):
+            with self.assertRaisesRegex(ValueError, "Build input changed"):
+                release_policy.verify_promotion(tag)
+        with patch.object(release_policy, "git", return_value="scripts/package.py\n"):
+            with self.assertRaisesRegex(ValueError, "Build input changed"):
+                release_policy.verify_promotion(tag)
+        with patch.object(release_policy, "git", return_value="docs/TESTING.md\nCHANGELOG.md\n"):
+            release_policy.verify_promotion(tag)
+        with patch.object(release_policy, "git", side_effect=["plugin.json\n", '{"version":"0.2.5-rc.1","arch":"arm64"}', '{"version":"0.2.5","arch":"armv7"}']):
+            with self.assertRaisesRegex(ValueError, "Build metadata changed"):
+                release_policy.verify_promotion(tag)
+        with patch.object(release_policy, "git", side_effect=["plugin.json\n", '{"version":"0.2.5-rc.1","arch":"arm64"}', '{"version":"0.2.5","arch":"arm64"}']):
+            release_policy.verify_promotion(tag)
 
     def test_bump_preserves_lock_dependencies_and_rejects_mismatch(self):
         with tempfile.TemporaryDirectory() as d:

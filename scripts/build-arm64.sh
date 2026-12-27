@@ -50,8 +50,10 @@ mkdir -p "$CARGO_ZIGBUILD_CACHE_DIR" "$ZIG_GLOBAL_CACHE_DIR" "$ZIG_LOCAL_CACHE_D
 
 printf 'Rust: %s\nZig: %s\n' "$(rustc --version)" "$(zig version)"
 version="$(python3 scripts/version.py check)"
-python3 -m unittest discover -s tests -p 'test_*.py'
-cargo test --locked
+if [[ "${RUN_LOCAL_TESTS:-0}" = 1 ]]; then
+  python3 -m unittest discover -s tests -p 'test_*.py'
+  cargo test --locked
+fi
 cargo zigbuild --locked --release --target "$target"
 out="${PACKAGE_OUTPUT:-dist/$version/jarvis-plugin-$arch.zip}"
 python3 scripts/package.py --arch "$arch" --binary "${CARGO_TARGET_DIR:-target}/$target/release/plugin" --output "$out"

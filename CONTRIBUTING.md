@@ -1,33 +1,44 @@
 # Development and release policy
 
-## Source of truth
+## Three phases
 
-- Only the Rust/API 2 implementation is supported. Manifest, Cargo files, and `src/` live at the repository root. Keep the installed ID `openclaw-async` and the existing data format compatible to preserve pairing and sessions.
-- `Cargo.toml`, `Cargo.lock` and `plugin.json` must have the same version. `python3 scripts/version.py check` also requires a matching non-empty `CHANGELOG.md` section. The packager verifies the version marker in the binary.
-- Pin dependency revisions and commit `Cargo.lock`. Do not change SDK or Gateway protocol assumptions without checking primary sources and adding tests. Do not invent host RPC methods.
-- Never commit `AGENTS.md`, `.local/`, `dist/`, `target/`, credential files, private task journals, or local settings/logs. Generic project policy belongs in this tracked file.
+| Phase | Version example | Where | Approval |
+|---|---|---|---|
+| 1 — Experiment | `0.2.5-dev.1` | Local ZIP only | Normal development |
+| 2 — Release candidate | `0.2.5-rc.1` | GitHub **prerelease** | Maintainer says “make RC” |
+| 3 — Stable | `0.2.5` | GitHub **Latest**; community catalog | Maintainer explicitly accepts the published RC |
 
-## Development cycle
+### 1. Local development
 
-1. Begin a new change on a branch with the next **development version** (`python3 scripts/version.py next-dev`, which increments the patch from stable or the dev counter from an active candidate; `set` is available for explicit minor/major or beta/rc changes). The script updates only the root package version in all three files, not dependency versions. Add the matching `## 0.2.3-dev.1 — ...` section to `CHANGELOG.md`.
-2. Iterate with increasing `-dev.N`, `-beta.N` or `-rc.N` as needed. Do not overwrite published tags or reuse a published version for different code. Run Rust tests, Python release-tool tests, and build both versioned ARM64 and ARMv7 ZIPs. CI automatically creates test artifacts; it does not publish on push/PR.
-3. Install the tested ZIP over the existing plugin without uninstalling. Follow [hardware acceptance](docs/TESTING.md). Test read-only tasks; do not replay actions with unknown outcomes. Record the actual versions, scenarios, results, and remaining failures. Do not claim hardware acceptance based on a mock test.
-4. Only after explicit user/maintainer confirmation, promote the tested code with `python3 scripts/version.py promote --hardware-confirmed`. Add a new `## 0.2.3 — ...` changelog entry, documenting the confirmed station tests and limitations. Changes beyond version/notes require another candidate and acceptance. Rebuild and verify the final ZIP; since core comparison ignores suffixes, manually install the final stable build over the dev version.
-5. Merge/push to the default branch. Use **Actions → Test, build and release → Run workflow** on that branch. Build-only is default. To release, set `publish=true`; for stable set `hardware_confirmed=true` only after confirming acceptance. If the owner explicitly approves bypassing new hardware acceptance for an architecture-only release, use `release_without_hardware=true` instead, describe actual test limitations under `Hardware status:` in release notes, and increment the stable version directly without pretending acceptance. Both packaged targets must pass emulated RPC tests. The workflow tests, verifies the exact artifact, creates annotated tag `v<version>` pointing at the tested commit, then creates a release with notes from `CHANGELOG.md`. Dev/beta/rc are prereleases, never Latest. Stable is Latest. Tags are never rewritten. An existing tag causes publication to stop rather than overwrite it.
+Use `python3 scripts/version.py next-dev` (or `set X.Y.Z-dev.N` for an intentional minor/major version), add the matching changelog section, implement the change and run `bash scripts/build-dev.sh` for the local test speaker. Subsequent local iterations increment `dev.N`; returning from an RC to dev keeps the base version and increments the highest dev counter in the changelog. No pushes, public dev tags or public dev ZIPs. Run targeted local tests when needed; the default dev build is fast and does not repeat the entire test suite. See [building](docs/BUILDING.md).
 
-If a GitHub release operation fails after the tag was pushed, verify the exact tag commit and tested artifact. Complete the missing release/asset manually or issue a new version; never silently delete/move a tag or replace an asset users may have downloaded. See [publishing](docs/PUBLISHING.md).
+### 2. Public RC — only when approved
 
-## Required checks
+1. `python3 scripts/version.py next-rc` selects `rc.N` for the current base version (including any earlier RC numbers in the changelog).
+2. Add the exact RC release notes section and describe hardware status/limitations honestly. Commit reviewed public files to `main` (only explicit paths; never `git add -A` on a private dev workspace).
+3. Run `bash scripts/release.sh rc`. It validates the committed version and clean tree, checks tags, pushes once and dispatches the release workflow once, then **exits**. It does not wait or read CI logs.
 
-```sh
-python3 scripts/version.py check
-cargo test --locked
-python3 -m unittest discover -s tests -p 'test_*.py'
-bash scripts/build-arm64.sh arm64
-bash scripts/build-arm64.sh armv7
-python3 scripts/package.py --verify-release "dist/$(python3 scripts/version.py check)"
-```
+GitHub Actions handles all tests, both architectures, QEMU, verified ZIPs, immutable tag and prerelease publication. Ordinary pushes do not launch duplicate builds. Dev/legacy beta versions cannot be published by the workflow. Public RCs do not appear as Latest in the community catalog. Install an RC manually over the existing plugin, without uninstalling.
 
-- `dialog.active` is optional and only checked when an enabled, eligible notification is pending. A true/unknown response must not claim the notification; an idle response still obeys event race checks and grace periods. Actual speech ACK is not guaranteed. Do not open or close Live dialogs implicitly.
-- Never re-execute a task on timeout, lost ACK, restart, or failed speech. Preserve its run ID and journal. Do not log credentials or raw gateway payloads.
-- Build only reproducible-from-source packages with pinned dependencies; ZIP layout is exactly two files. No device credentials or generated binary in Git.
+### 3. Stable — only after maintainer accepts an exact RC
+
+1. Record the approved RC tag, e.g. `v0.2.5-rc.1`. Run `python3 scripts/version.py promote --stable-confirmed` from that RC version.
+2. Write the stable changelog section, including `Hardware status:` describing what was actually tested and what remains unverified. Only version fields and documentation may change from the RC commit. Commit the reviewed files.
+3. Run `bash scripts/release.sh stable v0.2.5-rc.1`. The workflow requires that exact **published prerelease** and compares build inputs against its tag, rejecting changed runtime code, tests, build scripts, workflow or dependencies. It rebuilds and tests the final version (the embedded version must match).
+
+Do not treat mock/QEMU results as hardware acceptance. If code changes after RC, return to dev, publish a new RC and obtain new approval. No stable publication without explicit acceptance. The historical 0.2.4 architecture-only exception predates this policy.
+
+## CI and efficient troubleshooting
+
+- The workflow is the only publisher. All release validation runs there; do not build the same release locally first, duplicate push/dispatch builds, run `gh run watch` or poll logs periodically.
+- Return the run URL immediately after dispatch. GitHub provides run outcome and release status; maintainers can enable Actions notifications in GitHub settings. If it succeeds, no assistant follow-up is necessary.
+- If a run fails, ask the assistant to investigate with its URL/ID. Use one status check (`gh run view RUN_ID --json status,conclusion,jobs`) and then only failed-step logs (`gh run view RUN_ID --log-failed`). Fix and repeat the approved stage; never rewrite a published tag/reuse a released version. If the run failed after tag creation, verify the existing tag/artifact before recovery.
+- Ordinary public pull requests changing build inputs run verification only; documentation-only PRs do not run the expensive build. `verify` can be manually dispatched without publishing when changing CI itself.
+
+## Invariants
+
+- Active implementation: Rust/API 2. Preserve ID `openclaw-async`, pairing, settings, per-agent sessions and task journal. Do not modify the speaker firmware or replace Live mode.
+- `Cargo.toml`, `Cargo.lock`, `plugin.json`, binary version and changelog must match. Exact release ZIP names are `jarvis-plugin-arm64.zip` and `jarvis-plugin-armv7.zip`, plus shared `SHA256SUMS`.
+- Retain TLS checks, redacted logs, agent allowlist and no automatic replay of unknown-outcome jobs. `dialog.active` is optional and used only when a pending notice is eligible. Playback ACK is not guaranteed.
+- Never commit `AGENTS.md`, `.local/`, `dist/`, `target/`, generated drafts, credentials, private logs, or `docs/LOCAL_SETUP.md`. Never run actual user commands in automated tests.
+- YaJarvis ignores SemVer suffixes when comparing versions, so install the final stable ZIP over the same base RC manually; never uninstall to change channels.

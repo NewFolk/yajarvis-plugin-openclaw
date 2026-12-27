@@ -58,22 +58,44 @@ def set_version(root, new):
     return current_version(root)
 
 
-def next_development(current):
+def next_suffix(base, phase, changelog="", current=""):
+    pattern = rf"^##\s+{re.escape(base)}-{phase}\.(\d+)(?=\s|$)"
+    numbers = [int(n) for n in re.findall(pattern, changelog, flags=re.MULTILINE)]
+    if current.startswith(f"{base}-{phase}."):
+        numbers.append(int(current.rsplit(".", 1)[1]))
+    return f"{base}-{phase}.{max(numbers, default=0)+1}"
+
+
+def next_development(current, changelog=""):
     current = validate_version(current)
     base, _, suffix = current.partition("-")
     if not suffix:
         major, minor, patch = (int(n) for n in base.split("."))
-        return f"{major}.{minor}.{patch+1}-dev.1"
-    if suffix.startswith("dev."):
-        return f"{base}-dev.{int(suffix.split('.')[1])+1}"
-    raise ValueError("Beta/RC already in progress; choose the next version explicitly with set")
+        base = f"{major}.{minor}.{patch+1}"
+    return next_suffix(base, "dev", changelog, current)
+
+
+def next_rc(current, changelog=""):
+    current = validate_version(current)
+    base, _, suffix = current.partition("-")
+    if not suffix.startswith(("dev.", "rc.")):
+        raise ValueError("An RC must follow a local dev or an earlier RC")
+    return next_suffix(base, "rc", changelog, current)
+
+
+def stable_version(current):
+    current = validate_version(current)
+    base, _, suffix = current.partition("-")
+    if not suffix.startswith("rc."):
+        raise ValueError("Stable promotion requires an RC version")
+    return base
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=("check", "notes", "set", "next-dev", "promote"))
+    parser.add_argument("command", choices=("check", "notes", "set", "next-dev", "next-rc", "promote"))
     parser.add_argument("version", nargs="?")
-    parser.add_argument("--hardware-confirmed", action="store_true", help="Explicit acceptance required for promotion")
+    parser.add_argument("--stable-confirmed", action="store_true", help="Explicit owner approval of the tested RC required")
     args = parser.parse_args()
     try:
         if args.command == "set":
@@ -84,15 +106,17 @@ def main():
         if args.version is not None:
             parser.error("only set accepts a version")
         version = current_version()
-        if args.command == "next-dev":
-            print(set_version(ROOT, next_development(version)))
+        changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
+        if args.command in ("next-dev", "next-rc"):
+            transition = next_development if args.command == "next-dev" else next_rc
+            print(set_version(ROOT, transition(version, changelog)))
             return
         if args.command == "promote":
-            if not args.hardware_confirmed or "-" not in version:
-                parser.error("promote requires a prerelease and explicit --hardware-confirmed")
-            print(set_version(ROOT, version.split("-")[0]))
+            if not args.stable_confirmed:
+                parser.error("promote requires explicit --stable-confirmed")
+            print(set_version(ROOT, stable_version(version)))
             return
-        notes = release_notes(version, (ROOT / "CHANGELOG.md").read_text(encoding="utf-8"))
+        notes = release_notes(version, changelog)
         print(version if args.command == "check" else notes, end="\n" if args.command == "check" else "")
     except (ValueError, KeyError) as error:
         parser.exit(1, f"Version error: {error}\n")
