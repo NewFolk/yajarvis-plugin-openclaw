@@ -4,7 +4,7 @@
 
 Native Rust/API 2 plugin for connecting YaJarvis directly to OpenClaw Gateway. It preserves the built-in speech-to-speech (GPT-Live) mode, runs external agent tasks asynchronously, and announces results using native YaJarvis speech. No extra server, Home Assistant HTTP proxy, separate STT/TTS or firmware modification.
 
-**Development version:** see [plugin.json](plugin.json). **Last station-validated version:** `0.2.2`. No public stable release has been published yet. See [test status](docs/TESTING.md).
+**Stable version:** [0.2.3](https://github.com/NewFolk/yajarvis-plugin-openclaw/releases/tag/v0.2.3). Its behavior was accepted on a Station Midi with YaJarvis 0.11.7 using `0.2.3-dev.1` on 2026-12-27. See [test status](docs/TESTING.md).
 
 ## Features and limitations
 
@@ -14,11 +14,11 @@ Native Rust/API 2 plugin for connecting YaJarvis directly to OpenClaw Gateway. I
 - Deferred native speech, gated by voice events and, since YaJarvis 0.11.6, optional `dialog.active` checks. On an explicit unsupported-method response, the 0.11.5 event-only mechanism remains available.
 - Deferred notifications are separate short speech sessions, not additions to an active GPT-Live context. Playback acknowledgment and automatic Live-session resumption are not available. The next dialogue can retrieve the saved result.
 
-Supported target is Linux ARM64/aarch64 YaJarvis 0.11.5+ (API 2), with the audited OpenClaw Gateway 2026.11.12, protocol 4. The 0.2.2 build was validated by the user on a Station Midi. The current dev build still requires hardware acceptance on 0.11.7. Other platforms and gateway versions are not claimed tested.
+Supported target is Linux ARM64/aarch64 YaJarvis 0.11.5+ (API 2), with the audited OpenClaw Gateway 2026.11.12, protocol 4. The user validated 0.2.2 on Station Midi with YaJarvis 0.11.5 and 0.2.3-dev.1 on 0.11.7. Version 0.2.3 promotes the accepted behavior unchanged. The new build’s 0.11.5 fallback was verified by automated tests, not on hardware. Other platforms and gateway versions are not claimed tested.
 
 ## Installation and setup
 
-1. Download `jarvis-plugin-arm64.zip` plus `SHA256SUMS` from a stable GitHub Release (when published), the workflow artifact `openclaw-arm64-<version>`, or build locally. Verify its checksum. The installable ZIP contains exactly `plugin.json` and a Linux AArch64 executable `plugin`.
+1. Download `jarvis-plugin-arm64.zip` plus `SHA256SUMS` from a [stable GitHub Release](https://github.com/NewFolk/yajarvis-plugin-openclaw/releases/latest), the workflow artifact `openclaw-arm64-<version>`, or build locally. Verify its checksum. The installable ZIP contains exactly `plugin.json` and a Linux AArch64 executable `plugin`.
 2. Install through the YaJarvis web panel (Plugins). Update **over** the existing `openclaw-async` plugin; do not uninstall it, as removal in newer YaJarvis versions deletes data such as pairing and task journals. Disable the historical Lua MVP if installed; it exposes the same tool name.
 3. Configure private Gateway URL such as `wss://gateway.home:18789`, token, allowed agent IDs and default agent. In the HAOS add-on check actual LAN access mode, bind mode, gateway port and token authentication. Home Assistant Ingress and the OpenAI HTTP API are not required.
 4. Use a valid TLS certificate with matching hostname. Optionally paste the public CA PEM. Unencrypted WS requires explicit opt-in and a private IP; it exposes credentials and messages to the network. Do not expose the Gateway to the public Internet.

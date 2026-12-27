@@ -1,6 +1,6 @@
 # Verification and hardware acceptance
 
-## Current candidate 0.2.3-dev.1 (2026-12-26)
+## Accepted candidate 0.2.3-dev.1 → stable 0.2.3
 
 | Check | Result |
 |---|---|
@@ -10,9 +10,26 @@
 | Linux AArch64 musl cross-build | Passed: Rust 1.94.0, Zig 0.15.2, cargo-zigbuild 0.25.1 |
 | ZIP contents / ELF architecture and static linkage / embedded version / SHA256 | Passed |
 | GitHub Actions | [Passed on GitHub](https://github.com/NewFolk/yajarvis-plugin-openclaw/actions/runs/52022006749): tests, ARM64 build, package verification and prerelease publication; downloaded ZIP independently verified |
-| Actual Station Midi, YaJarvis 0.11.7 | **Pending** |
+| Actual Station Midi, YaJarvis 0.11.7 | **Accepted by owner, 2026-12-27** (dev.1) |
+| Stable 0.2.3 final local rebuild | Passed: 22 Rust tests, 6 Python tests, Linux ARM64 musl build and ZIP verification |
+| Stable 0.2.3 installed on hardware | Not yet verified separately; version-only promotion |
 
 The Rust compiler reports the pre-existing rustls ring provider deprecation warning about lack of post-quantum algorithms. Certificate/hostname checks remain enabled. No real OpenClaw task was submitted by these tests.
+
+## Hardware acceptance evidence (2026-12-27)
+
+Owner confirmed successful operation of the candidate. Redacted event sequence on Station Midi / YaJarvis 0.11.7 / OpenClaw Gateway 2026.11.12, protocol 4:
+
+| Observation | Result |
+|---|---|
+| In-place installation and connection | Version 0.2.3-dev.1; WSS upgrade 101; saved device token authorized; scopes accepted |
+| Agent discovery | `agents.list` succeeded |
+| Task submission | Single attempt; Gateway ACK after 194 ms |
+| Task completion | Terminal result after 11.3 s from submission; voice dialog still active |
+| Dialog closure | 66.3 s after terminal result |
+| Deferred notification | Speech request after 2.013 s grace; core accepted after 2 ms |
+
+The owner reported successful operation and explicitly approved stable promotion. Core acceptance is not a playback acknowledgment. The missed-end recovery path is covered by the native RPC mock test, not independently demonstrated by this log. Other checklist scenarios below are recommendations, not individually certified hardware results. Stable promotion changes only package version metadata and documentation.
 
 ## Previous version 0.2.2
 

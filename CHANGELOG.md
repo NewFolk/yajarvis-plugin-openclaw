@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.2.3 — Stable (2026-12-27)
+
+### Improvements
+
+- Deferred voice notifications now use YaJarvis `dialog.active` (0.11.6+) in addition to dialog events, recovering missed end events and respecting the post-dialog grace period.
+- Older YaJarvis 0.11.5 cores retain event-only gating when the method is explicitly unsupported. No polling during ordinary conversations without pending notifications.
+- Long-running jobs continue independently of voice sessions; preserved agent sessions, pairing and task journal, with no automatic resubmission of tasks with unknown outcomes.
+- Стабильный выпуск: уведомления о готовности не должны перебивать активный диалог; результат озвучивается после завершения разговора и защитной паузы.
+
+### Hardware acceptance
+
+- Owner confirmed successful testing of `0.2.3-dev.1` on Yandex Station Midi, YaJarvis 0.11.7, OpenClaw Gateway 2026.11.12 (protocol 4), on 2026-12-27. Existing pairing and agent discovery worked; one task completed during the active dialog, and the speech request was dispatched about 2 seconds after dialog closure.
+- Stable promotion contains no runtime logic changes from the accepted candidate. See [test status](docs/TESTING.md).
+- YaJarvis still does not confirm actual playback or resume the original Live session. Install the stable ZIP manually over the dev version; do not uninstall or reset pairing.
+
 ## 0.2.3-dev.1 — Development (2026-12-26)
 
 - Probe `dialog.active` (YaJarvis 0.11.6+) before claiming a pending voice notification. Recover missed dialog-end events, preserve grace periods and avoid claiming while active or on uncertain RPC errors.

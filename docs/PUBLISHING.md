@@ -1,6 +1,6 @@
 # GitHub and YaJarvis community catalog
 
-Public repository: [NewFolk/yajarvis-plugin-openclaw](https://github.com/NewFolk/yajarvis-plugin-openclaw). The experimental [v0.2.3-dev.1 prerelease](https://github.com/NewFolk/yajarvis-plugin-openclaw/releases/tag/v0.2.3-dev.1) was built and published by GitHub Actions. The first public stable release must follow hardware acceptance; local scripts never publish releases.
+Public repository: [NewFolk/yajarvis-plugin-openclaw](https://github.com/NewFolk/yajarvis-plugin-openclaw). The experimental [v0.2.3-dev.1 prerelease](https://github.com/NewFolk/yajarvis-plugin-openclaw/releases/tag/v0.2.3-dev.1) was built and published by GitHub Actions. The owner accepted the candidate on hardware on 2026-12-27 and approved promoting it to [stable v0.2.3](https://github.com/NewFolk/yajarvis-plugin-openclaw/releases/tag/v0.2.3). Local scripts never publish releases.
 
 ## Initialize and publish the source
 

@@ -4,7 +4,7 @@
 
 ## Current development build
 
-`0.2.3-dev.1` checks `host.call("dialog.active", {}, 2s)` before attempting an eligible notice. Only events and due notices activate this check. On old cores the exact unsupported-method response enables event-only mode. On active/unknown results the notification remains pending; if a missed `dialog.ended` is detected by idle status, the normal grace is restored. The core itself still protects against interrupting speech, and its acknowledgment does not prove playback.
+`0.2.3` (hardware-tested as `0.2.3-dev.1`) checks `host.call("dialog.active", {}, 2s)` before attempting an eligible notice. Only events and due notices activate this check. On old cores the exact unsupported-method response enables event-only mode. On active/unknown results the notification remains pending; if a missed `dialog.ended` is detected by idle status, the normal grace is restored. The core itself still protects against interrupting speech, and its acknowledgment does not prove playback.
 
 ### Diagnose without sending new agent tasks
 
