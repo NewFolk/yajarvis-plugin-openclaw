@@ -1,3 +1,5 @@
+import contextlib
+import io
 import json
 from pathlib import Path
 import shutil
@@ -50,14 +52,23 @@ class VersionTests(unittest.TestCase):
                 version.current_version(root)
 
 
-def fake_elf(v, machine=183, p_type=1):
+def fake_elf(v, machine=None, p_type=1, arch="arm64", arm_flags=0x05000400, needed=False):
     """Minimal header fixture for verifier tests only; never distributed."""
-    data = bytearray(120)
-    data[:6] = b"\x7fELF\x02\x01"
-    struct.pack_into("<HH", data, 16, 2, machine)
-    struct.pack_into("<Q", data, 32, 64)
-    struct.pack_into("<HH", data, 54, 56, 1)
-    struct.pack_into("<I", data, 64, p_type)
+    is64 = arch == "arm64"
+    header, phsize, dynsize = (64, 56, 16) if is64 else (52, 32, 8)
+    data = bytearray(header + phsize + (dynsize if p_type == 2 else 0))
+    data[:6] = b"\x7fELF" + bytes((2 if is64 else 1, 1))
+    struct.pack_into("<HH", data, 16, 2, machine if machine is not None else (183 if is64 else 40))
+    struct.pack_into("<Q" if is64 else "<I", data, 32 if is64 else 28, header)
+    struct.pack_into("<HH", data, 54 if is64 else 42, phsize, 1)
+    if not is64:
+        struct.pack_into("<I", data, 36, arm_flags)
+    struct.pack_into("<I", data, header, p_type)
+    if p_type == 2:
+        fmt = "<Q" if is64 else "<I"
+        struct.pack_into(fmt, data, header + (8 if is64 else 4), header + phsize)
+        struct.pack_into(fmt, data, header + (32 if is64 else 16), dynsize)
+        struct.pack_into("<q" if is64 else "<i", data, header + phsize, int(needed))
     return bytes(data) + f"YaJarvisOpenClaw/{v}|".encode()
 
 
@@ -71,6 +82,60 @@ class PackagerTests(unittest.TestCase):
             package.verify_binary(fake_elf("1.2.3-dev.1"), "1.2.3")
         with self.assertRaises(ValueError):
             package.verify_binary(fake_elf("1.2.3-dev.10"), "1.2.3-dev.1")
+
+    def test_architecture_and_arm_hard_float(self):
+        for arch in package.ARCHES:
+            with self.subTest(arch=arch):
+                package.verify_binary(fake_elf("1.2.3", arch=arch), "1.2.3", arch)
+                package.verify_binary(fake_elf("1.2.3", arch=arch, p_type=2), "1.2.3", arch)
+                with self.assertRaises(ValueError):
+                    package.verify_binary(fake_elf("1.2.3", arch=arch, p_type=2, needed=True), "1.2.3", arch)
+                with self.assertRaises(ValueError):
+                    package.verify_binary(fake_elf("1.2.3", arch=arch, p_type=3), "1.2.3", arch)
+                other = "armv7" if arch == "arm64" else "arm64"
+                with self.assertRaises(ValueError):
+                    package.verify_binary(fake_elf("1.2.3", arch=arch), "1.2.3", other)
+        for flags in (0x05000200, 0x05000000, 0x04000400):
+            with self.assertRaises(ValueError):
+                package.verify_binary(fake_elf("1.2.3", arch="armv7", arm_flags=flags), "1.2.3", "armv7")
+
+    def test_manifests_differ_only_in_arch(self):
+        m64 = json.loads(package.manifest_for(ROOT, "arm64"))
+        m7 = json.loads(package.manifest_for(ROOT, "armv7"))
+        self.assertEqual(m64["arch"], "arm64")
+        self.assertEqual(m7["arch"], "armv7")
+        self.assertEqual(m7, dict(m64, arch="armv7"))
+
+    def test_release_requires_both_verified_assets_and_checksums(self):
+        with tempfile.TemporaryDirectory() as d:
+            directory = Path(d)
+            v = version.current_version(ROOT)
+            for arch in package.ARCHES:
+                path = directory / package.asset_name(arch)
+                with zipfile.ZipFile(path, "w") as z:
+                    z.writestr("plugin.json", package.manifest_for(ROOT, arch))
+                    info = zipfile.ZipInfo("plugin")
+                    info.create_system = 3
+                    info.external_attr = 0o100700 << 16
+                    z.writestr(info, fake_elf(v, arch=arch))
+                package.update_checksum(path)
+                if arch == "arm64":
+                    with self.assertRaises(ValueError):
+                        package.verify_release(directory)
+            with contextlib.redirect_stdout(io.StringIO()):
+                package.verify_release(directory)
+            sums = directory / "SHA256SUMS"
+            saved = sums.read_text()
+            self.assertEqual(len(saved.splitlines()), 2)
+            sums.write_text(saved + saved)
+            with self.assertRaises(ValueError):
+                package.verify_release(directory)
+            sums.write_text(saved)
+            armv7 = directory / package.asset_name("armv7")
+            armv7.write_bytes((directory / package.asset_name("arm64")).read_bytes())
+            package.update_checksum(armv7)
+            with self.assertRaises(ValueError):
+                package.verify_release(directory)
 
     def test_package_rejects_extra_files_and_manifest_mismatch(self):
         with tempfile.TemporaryDirectory() as d:

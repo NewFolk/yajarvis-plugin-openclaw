@@ -1,7 +1,7 @@
 {
   "id": "openclaw-async",
   "name": "OpenClaw Async",
-  "version": "0.2.3",
+  "version": "0.2.4",
   "description": "Асинхронные задания OpenClaw Gateway и отложенные голосовые уведомления через YaJarvis.",
   "author": "NewFolk",
   "kind": "rust",

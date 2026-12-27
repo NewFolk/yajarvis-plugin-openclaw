@@ -1,5 +1,9 @@
 # Verification and hardware acceptance
 
+## Release 0.2.4 (2026-12-27)
+
+Architecture-only extension: identical plugin runtime source to 0.2.3. CI must successfully build and verify ARM64 and ARMv7 hard-float packages, run native Rust and Python tests, and exercise each packaged binary with the framed RPC mock under QEMU before publication. The owner explicitly approved a stable release without a new hardware test; neither 0.2.4 binary has been installed on a real speaker during this release, and ARMv7 has no prior physical acceptance. Local Mac validation: 22 Rust tests, 9 Python tests, ARM64 build and ZIP verification passed. Emulation is not a hardware test.
+
 ## Accepted candidate 0.2.3-dev.1 → stable 0.2.3
 
 | Check | Result |
@@ -47,4 +51,4 @@ Install the candidate ZIP over `openclaw-async`, verify the displayed version an
 - [ ] Verify ordinary Alice/Jarvis operation after the task. Test DND/interruption behavior rather than claiming delivery is guaranteed.
 - [ ] Reinstall candidate/final without uninstall; pairing and saved jobs survive. If speech fails, get status and logs; do not repeat original action.
 
-If any item fails, leave release as development, record logs without secrets and increment candidate number after fixes. Stable promotion requires explicit owner confirmation and the actual final version package must be rebuilt from the accepted source. A source change beyond version/notes needs another candidate test.
+If any item fails, leave release as development, record logs without secrets and increment candidate number after fixes. Normally stable promotion requires hardware acceptance and the actual final package must be rebuilt from accepted source. An explicitly approved architecture-only release exception (as in 0.2.4) must be documented and pass all automated/emulated checks; do not mark it hardware accepted.

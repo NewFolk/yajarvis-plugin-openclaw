@@ -14,6 +14,10 @@ on:
         description: 'Stable release only: hardware acceptance of this candidate has been confirmed'
         type: boolean
         default: false
+      release_without_hardware:
+        description: 'Explicit maintainer exception: stable release without new hardware acceptance (document limitations in notes)'
+        type: boolean
+        default: false
 
 # PRs and ordinary pushes never publish, even when the version is stable.
 permissions:
@@ -37,7 +41,7 @@ jobs:
           python3 -m unittest discover -s tests -p 'test_*.py'
       - name: Install pinned Rust toolchain
         run: |
-          rustup toolchain install 1.94.0 --profile minimal --target aarch64-unknown-linux-musl
+          rustup toolchain install 1.94.0 --profile minimal --target aarch64-unknown-linux-musl --target armv7-unknown-linux-musleabihf
           rustup override set 1.94.0
       - name: Unit, WebSocket mock and native host RPC tests
         run: cargo test --locked
@@ -46,20 +50,40 @@ jobs:
           version: 0.15.2
       - name: Install pinned cross-build tool
         run: cargo install cargo-zigbuild --version 0.25.1 --locked
-      - name: Build Linux AArch64 plugin
-        run: cargo zigbuild --locked --release --target aarch64-unknown-linux-musl
+      - name: Build Linux ARM64 and ARMv7 hard-float plugins
+        run: |
+          cargo zigbuild --locked --release --target aarch64-unknown-linux-musl
+          cargo zigbuild --locked --release --target armv7-unknown-linux-musleabihf
       - name: Package and verify version, ELF, ZIP and checksum
         env:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
-          python3 scripts/package.py --binary target/aarch64-unknown-linux-musl/release/plugin
-          python3 scripts/package.py --verify "dist/$VERSION/jarvis-plugin-arm64.zip"
-          (cd "dist/$VERSION" && sha256sum -c SHA256SUMS && unzip -t jarvis-plugin-arm64.zip)
+          python3 scripts/package.py --arch arm64 --binary target/aarch64-unknown-linux-musl/release/plugin
+          python3 scripts/package.py --arch armv7 --binary target/armv7-unknown-linux-musleabihf/release/plugin
+          python3 scripts/package.py --verify-release "dist/$VERSION"
+          (cd "dist/$VERSION" && sha256sum -c SHA256SUMS && unzip -t jarvis-plugin-arm64.zip && unzip -t jarvis-plugin-armv7.zip)
+      - name: Install QEMU user-mode emulators
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y --no-install-recommends qemu-user
+      - name: Run framed RPC tests against both packaged executables
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          for arch in arm64 armv7; do
+            if [[ "$arch" = arm64 ]]; then emulator=qemu-aarch64; else emulator=qemu-arm; fi
+            dir="$(mktemp -d)"
+            unzip -q "dist/$VERSION/jarvis-plugin-$arch.zip" -d "$dir"
+            chmod +x "$dir/plugin"
+            OPENCLAW_TEST_PLUGIN="$dir/plugin" OPENCLAW_TEST_EMULATOR="$emulator" cargo test --locked --test dialog_rpc
+            rm -r "$dir"
+          done
       - uses: actions/upload-artifact@v4
         with:
-          name: openclaw-arm64-${{ steps.version.outputs.version }}
+          name: openclaw-${{ steps.version.outputs.version }}
           path: |
             dist/${{ steps.version.outputs.version }}/jarvis-plugin-arm64.zip
+            dist/${{ steps.version.outputs.version }}/jarvis-plugin-armv7.zip
             dist/${{ steps.version.outputs.version }}/SHA256SUMS
           if-no-files-found: error
 
@@ -77,6 +101,7 @@ jobs:
       VERSION: ${{ needs.test-build.outputs.version }}
       DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
       HARDWARE_CONFIRMED: ${{ inputs.hardware_confirmed }}
+      RELEASE_WITHOUT_HARDWARE: ${{ inputs.release_without_hardware }}
     steps:
       - uses: actions/checkout@v4
       - name: Require deliberate release on the default branch
@@ -85,17 +110,20 @@ jobs:
           set -euo pipefail
           test "$GITHUB_REF" = "refs/heads/$DEFAULT_BRANCH" || { echo 'Publish only from the default branch.'; exit 1; }
           test "$(python3 scripts/version.py check)" = "$VERSION"
-          if [[ "$VERSION" != *-* && "$HARDWARE_CONFIRMED" != true ]]; then
-            echo 'Stable release requires explicit hardware acceptance.'; exit 1
-          fi
           python3 scripts/version.py notes > release-notes.md
+          if [[ "$VERSION" != *-* && "$HARDWARE_CONFIRMED" != true ]]; then
+            if [[ "$RELEASE_WITHOUT_HARDWARE" != true ]] || ! grep -Fq 'Hardware status:' release-notes.md; then
+              echo 'Stable release requires hardware acceptance or an explicitly approved and documented exception.'; exit 1
+            fi
+            echo 'Publishing with explicitly documented hardware exception.'
+          fi
       - uses: actions/download-artifact@v4
         with:
-          name: openclaw-arm64-${{ needs.test-build.outputs.version }}
+          name: openclaw-${{ needs.test-build.outputs.version }}
           path: release-artifacts
       - name: Re-verify the exact tested artifact
         run: |
-          python3 scripts/package.py --verify release-artifacts/jarvis-plugin-arm64.zip
+          python3 scripts/package.py --verify-release release-artifacts
           (cd release-artifacts && sha256sum -c SHA256SUMS)
       - name: Create immutable version tag and release
         env:
@@ -117,6 +145,6 @@ jobs:
           flags=(--latest)
           if [[ "$VERSION" == *-* ]]; then flags=(--prerelease --latest=false); fi
           gh release create "$tag" \
-            release-artifacts/jarvis-plugin-arm64.zip release-artifacts/SHA256SUMS \
+            release-artifacts/jarvis-plugin-arm64.zip release-artifacts/jarvis-plugin-armv7.zip release-artifacts/SHA256SUMS \
             --repo "$GITHUB_REPOSITORY" --verify-tag --title "$tag" \
             --notes-file release-notes.md "${flags[@]}"

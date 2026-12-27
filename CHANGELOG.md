@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.4 — Stable (2026-12-27)
+
+- Add Linux ARMv7 EABI hard-float support alongside ARM64. GitHub Actions builds and verifies both installable ZIPs, using the same plugin ID, version, settings, and runtime source.
+- Validate the architecture-specific manifest, ELF class/machine/static linkage and package version; publish a shared SHA256SUMS file for both packages.
+- Run the framed host RPC integration test against both packaged binaries under QEMU user-mode emulation before publication.
+- No changes to the agent, session, or notification runtime logic since 0.2.3.
+- **Hardware status:** the maintainer explicitly approved an architecture-only stable release without new station acceptance. ARM64 behavior was accepted in the 0.2.3 candidate; ARMv7 has no real-speaker validation. Automated/emulated tests are not hardware acceptance.
+
 ## 0.2.3 — Stable (2026-12-27)
 
 ### Improvements

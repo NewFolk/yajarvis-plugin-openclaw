@@ -4,7 +4,7 @@
 
 Нативный Rust-плагин для прямого подключения голосового ассистента YaJarvis к OpenClaw Gateway. Длительные задачи выполняются независимо от времени жизни голосового диалога. Дополнительный сервер, HTTP-посредник Home Assistant, отдельные STT/TTS и изменение прошивки не нужны.
 
-**Стабильная версия:** [0.2.3](https://github.com/NewFolk/yajarvis-plugin-openclaw/releases/tag/v0.2.3). Её функциональность проверена на Станции Миди под YaJarvis 0.11.7 в сборке `0.2.3-dev.1` (27.12.2026). См. [статус испытаний](docs/TESTING.md).
+**Стабильный выпуск:** [0.2.4](https://github.com/NewFolk/yajarvis-plugin-openclaw/releases/tag/v0.2.4) — ARM64 и ARMv7. Логика не менялась с 0.2.3; она проверена на Станции Миди под YaJarvis 0.11.7 в сборке `0.2.3-dev.1` (27.12.2026). ARMv7 на реальном устройстве ещё не испытывался. См. [статус испытаний](docs/TESTING.md).
 
 ## Как это работает
 
@@ -28,15 +28,15 @@
 | Компонент | Требования |
 |---|---|
 | YaJarvis | 0.11.5+ (Rust API 2); дополнительный `dialog.active` с 0.11.6 |
-| Колонка | Linux ARM64/aarch64, совместимая с YaJarvis; проверенный ранее вариант — Станция Миди |
+| Колонка | Linux ARM64/aarch64 или ARMv7 hard-float, совместимая с YaJarvis; аппаратная проверка — только Станция Миди (ARM64) |
 | OpenClaw Gateway | Аудирован и проверен 2026.11.12, WebSocket protocol 4; другие версии необходимо проверять |
 | Голос | Встроенная модель YaJarvis с инструментами LLM, целевой режим — GPT-Live |
 
-На 0.11.5 при явном ответе ядра о неподдерживаемом методе используется прежняя схема событий диалога. Проверка кандидата 0.2.3-dev.1 на 0.11.7 успешно завершена; стабильная сборка содержит ту же логику. Путь совместимости 0.11.5 проверен автотестами, но новая сборка отдельно на этой версии ядра не испытывалась. Поддержка ARMv7/Android отдельно не заявляется.
+На 0.11.5 при явном ответе ядра о неподдерживаемом методе используется прежняя схема событий диалога. Проверка кандидата 0.2.3-dev.1 на 0.11.7 успешно завершена; стабильная сборка содержит ту же логику. Путь совместимости 0.11.5 проверен автотестами, но новая сборка отдельно на этой версии ядра не испытывалась. ARMv7 проверяется сборкой и эмуляцией, аппаратная проверка ожидается. Android не поддерживается.
 
 ## Установка
 
-1. Получите `jarvis-plugin-arm64.zip` из [GitHub Releases](https://github.com/NewFolk/yajarvis-plugin-openclaw/releases/latest), либо из артефакта Actions `openclaw-arm64-<version>`. Для локальной сборки см. ниже.
+1. Установите из раздела «От сообщества» в каталоге YaJarvis — он подбирает ZIP по архитектуре. Для ручной установки скачайте `jarvis-plugin-arm64.zip` (ARM64) или `jarvis-plugin-armv7.zip` (ARMv7 hard-float) из [GitHub Releases](https://github.com/NewFolk/yajarvis-plugin-openclaw/releases/latest), либо из артефакта Actions `openclaw-<version>`. Для локальной сборки см. ниже.
 2. Проверьте `SHA256SUMS` и убедитесь, что ZIP содержит ровно `plugin.json` и исполняемый `plugin`. Не загружайте архив исходников.
 3. В веб-панели YaJarvis откройте «Плагины» и загрузите ZIP. Для обновления уже установленного `OpenClaw Async` устанавливайте поверх него, **не удаляя плагин**. Удаление в новых версиях YaJarvis стирает каталог данных, включая pairing и журнал задач.
 4. Если остался ранний Lua-плагин, отключите его: оба регистрируют `ask_openclaw`.
@@ -85,12 +85,12 @@ Dev/beta/rc-сборки устанавливаются вручную. YaJarvis
 
 ## Сборка
 
-Нужны Rust 1.94.0, Python 3.11+, Zig 0.15.2, cargo-zigbuild 0.25.1 и Rust target `aarch64-unknown-linux-musl`. На Apple Silicon, если инструменты ещё не установлены:
+Нужны Rust 1.94.0, Python 3.11+, Zig 0.15.2, cargo-zigbuild 0.25.1 и Rust targets `aarch64-unknown-linux-musl` / `armv7-unknown-linux-musleabihf`. На Apple Silicon, если инструменты ещё не установлены:
 
 ```sh
 brew install rustup zig@0.15
 export PATH="$(brew --prefix rustup)/bin:$(brew --prefix zig@0.15)/bin:$HOME/.cargo/bin:$PATH"
-rustup toolchain install 1.94.0 --profile minimal --target aarch64-unknown-linux-musl
+rustup toolchain install 1.94.0 --profile minimal --target aarch64-unknown-linux-musl --target armv7-unknown-linux-musleabihf
 rustup override set 1.94.0
 cargo install cargo-zigbuild --version 0.25.1 --locked
 ```
@@ -100,9 +100,11 @@ cargo install cargo-zigbuild --version 0.25.1 --locked
 ```sh
 cargo test --locked
 python3 -m unittest discover -s tests -p 'test_*.py'
-bash scripts/build-arm64.sh
+bash scripts/build-arm64.sh arm64
+bash scripts/build-arm64.sh armv7
+python3 scripts/package.py --verify-release "dist/$(python3 scripts/version.py check)"
 ```
 
-Результат: `dist/<version>/jarvis-plugin-arm64.zip` и `SHA256SUMS`. Скрипт проверяет версии Cargo/manifest/lockfile, статический AArch64 ELF, соответствие версии бинарника, ZIP и SHA256. Не устанавливает ПО на колонку. На GitHub Actions те же тесты выполняются для каждого push/PR; публикация релиза и создание тега запускаются **только вручную** после успешных тестов и, для stable, подтверждения аппаратной приёмки.
+Результат: `dist/<version>/jarvis-plugin-arm64.zip`, `jarvis-plugin-armv7.zip` и общий `SHA256SUMS`. Скрипт проверяет версию, архитектуру ELF, статическую линковку, ZIP и SHA256. На GitHub Actions дополнительно выполняется RPC-тест каждого упакованного бинарника под QEMU. Релиз создаётся только после успешной проверки обеих сборок и ручного запуска публикации. Обычно нужен результат аппаратной приёмки; исключение — явно одобренный выпуск с честно описанным отсутствием такой проверки.
 
 [Архитектура и первоисточники](docs/ARCHITECTURE.md) · [Публикация в каталоге](docs/PUBLISHING.md) · [MIT License](LICENSE)

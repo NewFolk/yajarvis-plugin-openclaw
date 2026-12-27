@@ -16,8 +16,18 @@ impl Drop for Host {
 }
 impl Host {
     fn start(dir: &std::path::Path) -> Self {
-        let mut child = Command::new(env!("CARGO_BIN_EXE_plugin"))
-            .current_dir(dir).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null())
+        // CI also executes each exact packaged target via QEMU. Keep the
+        // host harness native; only the child process is emulated.
+        let mut command = match std::env::var_os("OPENCLAW_TEST_PLUGIN") {
+            Some(binary) => {
+                let emulator = std::env::var_os("OPENCLAW_TEST_EMULATOR").expect("explicit emulator for cross-test");
+                let mut cmd = Command::new(emulator);
+                cmd.arg(binary);
+                cmd
+            }
+            None => Command::new(env!("CARGO_BIN_EXE_plugin")),
+        };
+        let mut child = command.current_dir(dir).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null())
             .spawn().expect("spawn native plugin");
         let input = child.stdin.take().unwrap();
         let mut output = child.stdout.take().unwrap();
@@ -60,7 +70,7 @@ fn native_dialog_active_defers_then_recovers_missing_ended_event() {
     host.send(json!({"id":10001,"method":"init","params":{"api":2,"settings":{
         "gateway_url":"wss://localhost", "api_token":"mock-token", "notification":"ready"
     }}}));
-    let deadline = Instant::now()+Duration::from_secs(15);
+    let deadline = Instant::now()+Duration::from_secs(30);
     let init = host.recv(deadline);
     assert_eq!(init["id"],10001);
     assert_eq!(init["result"]["api"],2);

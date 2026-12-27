@@ -1,9 +1,14 @@
 #!/usr/bin/env bash
-# Build a real YaJarvis ARM64 Linux package. No software is installed here.
+# Build a real YaJarvis Linux package (ARM64 default; ARMv7 optional).
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
-target=aarch64-unknown-linux-musl
+arch="${1:-arm64}"
+case "$arch" in
+  arm64) target=aarch64-unknown-linux-musl ;;
+  armv7) target=armv7-unknown-linux-musleabihf ;;
+  *) printf 'Usage: %s [arm64|armv7]\n' "$0" >&2; exit 2 ;;
+esac
 
 # The Homebrew rustup and Zig 0.15 formulas are keg-only.
 if [[ "$(uname -s)" == Darwin ]] && command -v brew >/dev/null 2>&1; then
@@ -48,7 +53,7 @@ version="$(python3 scripts/version.py check)"
 python3 -m unittest discover -s tests -p 'test_*.py'
 cargo test --locked
 cargo zigbuild --locked --release --target "$target"
-out="${PACKAGE_OUTPUT:-dist/$version/jarvis-plugin-arm64.zip}"
-python3 scripts/package.py --binary "${CARGO_TARGET_DIR:-target}/$target/release/plugin" --output "$out"
-python3 scripts/package.py --verify "$out"
+out="${PACKAGE_OUTPUT:-dist/$version/jarvis-plugin-$arch.zip}"
+python3 scripts/package.py --arch "$arch" --binary "${CARGO_TARGET_DIR:-target}/$target/release/plugin" --output "$out"
+python3 scripts/package.py --arch "$arch" --verify "$out"
 printf 'Package: %s\n' "$out"

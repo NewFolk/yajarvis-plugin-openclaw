@@ -4,7 +4,7 @@
 
 Native Rust/API 2 plugin for connecting YaJarvis directly to OpenClaw Gateway. It preserves the built-in speech-to-speech (GPT-Live) mode, runs external agent tasks asynchronously, and announces results using native YaJarvis speech. No extra server, Home Assistant HTTP proxy, separate STT/TTS or firmware modification.
 
-**Stable version:** [0.2.3](https://github.com/NewFolk/yajarvis-plugin-openclaw/releases/tag/v0.2.3). Its behavior was accepted on a Station Midi with YaJarvis 0.11.7 using `0.2.3-dev.1` on 2026-12-27. See [test status](docs/TESTING.md).
+**Stable release:** [0.2.4](https://github.com/NewFolk/yajarvis-plugin-openclaw/releases/tag/v0.2.4) — ARM64 and ARMv7. Runtime behavior is unchanged from 0.2.3, accepted on a Station Midi with YaJarvis 0.11.7 using `0.2.3-dev.1` on 2026-12-27. ARMv7 has not been tested on a physical speaker. See [test status](docs/TESTING.md).
 
 ## Features and limitations
 
@@ -14,11 +14,11 @@ Native Rust/API 2 plugin for connecting YaJarvis directly to OpenClaw Gateway. I
 - Deferred native speech, gated by voice events and, since YaJarvis 0.11.6, optional `dialog.active` checks. On an explicit unsupported-method response, the 0.11.5 event-only mechanism remains available.
 - Deferred notifications are separate short speech sessions, not additions to an active GPT-Live context. Playback acknowledgment and automatic Live-session resumption are not available. The next dialogue can retrieve the saved result.
 
-Supported target is Linux ARM64/aarch64 YaJarvis 0.11.5+ (API 2), with the audited OpenClaw Gateway 2026.11.12, protocol 4. The user validated 0.2.2 on Station Midi with YaJarvis 0.11.5 and 0.2.3-dev.1 on 0.11.7. Version 0.2.3 promotes the accepted behavior unchanged. The new build’s 0.11.5 fallback was verified by automated tests, not on hardware. Other platforms and gateway versions are not claimed tested.
+Supported targets are Linux ARM64/aarch64 and ARMv7 hard-float, YaJarvis 0.11.5+ (API 2), with the audited OpenClaw Gateway 2026.11.12, protocol 4. The user validated 0.2.2 on Station Midi with YaJarvis 0.11.5 and 0.2.3-dev.1 on 0.11.7. Version 0.2.3 promotes the accepted behavior unchanged. The new build’s 0.11.5 fallback was verified by automated tests, not on hardware. Other platforms and gateway versions are not claimed tested.
 
 ## Installation and setup
 
-1. Download `jarvis-plugin-arm64.zip` plus `SHA256SUMS` from a [stable GitHub Release](https://github.com/NewFolk/yajarvis-plugin-openclaw/releases/latest), the workflow artifact `openclaw-arm64-<version>`, or build locally. Verify its checksum. The installable ZIP contains exactly `plugin.json` and a Linux AArch64 executable `plugin`.
+1. Install from the YaJarvis community catalog, or download `jarvis-plugin-arm64.zip` / `jarvis-plugin-armv7.zip` for your architecture plus `SHA256SUMS` from a [stable GitHub Release](https://github.com/NewFolk/yajarvis-plugin-openclaw/releases/latest) or workflow artifact `openclaw-<version>`. The ZIP contains exactly `plugin.json` and a static Linux executable `plugin`. Verify its checksum.
 2. Install through the YaJarvis web panel (Plugins). Update **over** the existing `openclaw-async` plugin; do not uninstall it, as removal in newer YaJarvis versions deletes data such as pairing and task journals. Disable the historical Lua MVP if installed; it exposes the same tool name.
 3. Configure private Gateway URL such as `wss://gateway.home:18789`, token, allowed agent IDs and default agent. In the HAOS add-on check actual LAN access mode, bind mode, gateway port and token authentication. Home Assistant Ingress and the OpenAI HTTP API are not required.
 4. Use a valid TLS certificate with matching hostname. Optionally paste the public CA PEM. Unencrypted WS requires explicit opt-in and a private IP; it exposes credentials and messages to the network. Do not expose the Gateway to the public Internet.
@@ -47,14 +47,16 @@ The Rust process restricts network destinations to RFC1918/ULA and keeps TLS val
 
 ## Build and release
 
-Use Rust 1.94.0, Zig 0.15.2, cargo-zigbuild 0.25.1, Python 3.11+ and the `aarch64-unknown-linux-musl` target. See [Russian README](README.md#сборка) for macOS setup.
+Use Rust 1.94.0, Zig 0.15.2, cargo-zigbuild 0.25.1, Python 3.11+ and the `aarch64-unknown-linux-musl` and `armv7-unknown-linux-musleabihf` targets. See [Russian README](README.md#сборка) for macOS setup.
 
 ```sh
 cargo test --locked
 python3 -m unittest discover -s tests -p 'test_*.py'
-bash scripts/build-arm64.sh
+bash scripts/build-arm64.sh arm64
+bash scripts/build-arm64.sh armv7
+python3 scripts/package.py --verify-release "dist/$(python3 scripts/version.py check)"
 ```
 
-The output is `dist/<version>/jarvis-plugin-arm64.zip` with `SHA256SUMS`. The packager verifies the static Linux AArch64 ELF, embedded build version, size, exact ZIP layout and checksum. CI tests every push/PR. The manually dispatched workflow creates a version tag and release using the matching changelog section only after successful validation; stable publication also requires explicit hardware acceptance.
+Outputs are both architecture ZIPs in `dist/<version>/` with a shared `SHA256SUMS`. The packager verifies static ELF, matching architecture and manifest, version, ZIP layout, limits and checksums. CI additionally runs framed RPC tests against both packaged executables using QEMU. Publication is deliberate, after all checks pass; hardware acceptance is required unless the maintainer explicitly approves and documents an exception.
 
 [Architecture and primary sources](docs/ARCHITECTURE.md) · [Publishing and community catalog](docs/PUBLISHING.md) · [MIT License](LICENSE)
