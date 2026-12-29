@@ -12,12 +12,26 @@ pub struct Settings {
     pub persistent: bool,
     pub label: String,
     pub notification: String,
+    pub delivery: String,
+    pub deferred: bool,
+    pub backend_agent: String,
+    pub backend_wait_ms: u64,
+    pub quiet_hours: Option<(String,String)>,
     pub observe_minutes: u64,
     pub inline_wait_ms: u64,
 }
 
 pub fn name_ok(s: &str) -> bool {
     !s.is_empty() && s.len() <= 32 && s.bytes().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-' || c == b'_')
+}
+pub fn parse_allowed(raw:&str)->Result<Vec<String>,String>{
+    let mut agents:Vec<String>=raw.split(|c:char|c==','||c==';'||c.is_whitespace())
+        .filter(|s|!s.is_empty()).map(str::to_owned).collect();
+    agents.sort();agents.dedup();
+    if agents.is_empty()||agents.len()>64||!agents.iter().all(|id|name_ok(id)){
+        return Err("Укажите 1–64 разрешённых агента: ID из a-z, 0-9, _ и -".into());
+    }
+    Ok(agents)
 }
 fn private_ip(ip: IpAddr) -> bool {
     match ip {
@@ -52,6 +66,10 @@ pub fn parse_url(raw: &str, allow_ws: bool) -> Result<Url, String> {
     url.set_scheme(scheme).map_err(|_| "Неверная схема")?;
     Ok(url)
 }
+fn clock_ok(s:&str)->bool {
+    let b=s.as_bytes(); b.len()==5&&b[2]==b':'&&b.iter().enumerate().all(|(i,c)|i==2||c.is_ascii_digit())
+        && s[..2].parse::<u8>().is_ok_and(|n|n<24)&&s[3..].parse::<u8>().is_ok_and(|n|n<60)
+}
 impl Settings {
     pub fn parse(m: &Map<String, Value>) -> Result<Self, String> {
         let s = |k: &str, d: &str| m.get(k).and_then(Value::as_str).unwrap_or(d).trim().to_owned();
@@ -65,13 +83,9 @@ impl Settings {
             return Err("Поле CA должно содержать только публичные сертификаты PEM".into());
         }
         let default_agent = s("default_agent", "main");
-        let mut allowed: Vec<String> = s("allowed_agents", "main")
-            .split(|c: char| c == ',' || c == ';' || c.is_whitespace())
-            .filter(|s| !s.is_empty()).map(str::to_owned).collect();
-        allowed.sort(); allowed.dedup();
-        if allowed.len() > 64 || !name_ok(&default_agent) || !allowed.iter().all(|s| name_ok(s))
-            || !allowed.contains(&default_agent) {
-            return Err("Неверный список агентов или агент по умолчанию не разрешён".into());
+        let allowed=parse_allowed(&s("allowed_agents","main"))?;
+        if !allowed.contains(&default_agent){
+            return Err("Агент по умолчанию не разрешён. Выберите его из списка.".into());
         }
         // The panel may save an empty text field. Use the documented safe
         // defaults for optional session/notification fields only.
@@ -91,7 +105,20 @@ impl Settings {
         if !matches!(notification.as_str(), "ready" | "summary" | "off") {
             return Err("Отложенная озвучка (notification): выберите ready, summary или off".into());
         }
+        let delivery=optional("notification_delivery","announce");
+        if !matches!(delivery.as_str(), "announce"|"dialog"|"say") {
+            return Err("Способ уведомления: выберите announce, dialog или say".into());
+        }
+        let backend_agent=optional("backend_agent",&default_agent);
+        if !allowed.contains(&backend_agent) {return Err("Агент бэкенда не разрешён".into());}
+        let quiet_hours=if m.get("quiet_hours_enabled").and_then(Value::as_bool).unwrap_or(false) {
+            let from=optional("quiet_from","23:00"); let to=optional("quiet_to","08:00");
+            if !clock_ok(&from)||!clock_ok(&to){return Err("Тихие часы: используйте ЧЧ:ММ".into());}
+            Some((from,to))
+        }else{None};
         Ok(Self { url, token, ca_pem, default_agent, allowed, persistent: mode == "persistent", label,
+            delivery, deferred:m.get("deferred_results").and_then(Value::as_bool).unwrap_or(true), backend_agent,
+            backend_wait_ms:m.get("backend_wait_ms").and_then(Value::as_u64).unwrap_or(15000).min(20000),quiet_hours,
             notification, inline_wait_ms: m.get("inline_wait_ms").and_then(Value::as_u64).unwrap_or(2500).min(5000), observe_minutes: m.get("observe_minutes").and_then(Value::as_u64).unwrap_or(60).clamp(1,1440) })
     }
     pub fn origin(&self) -> String { self.url.as_str().to_owned() }
@@ -125,6 +152,15 @@ mod tests {
             assert!(!err.contains(bad));
             assert!(!err.contains("token-secret"));
         }
+    }
+    #[test] fn backend_requires_allowed_agent_and_valid_quiet_hours(){
+        let mut v=serde_json::json!({"gateway_url":"ws://192.168.1.2:18789","allow_ws":true,"api_token":"test","allowed_agents":"main,codex"});
+        let defaults=Settings::parse(v.as_object().unwrap()).unwrap();assert_eq!(defaults.delivery,"announce");assert!(defaults.deferred);assert_eq!(defaults.backend_agent,"main");
+        v["backend_agent"]=serde_json::json!("codex");v["backend_wait_ms"]=serde_json::json!(99_000);
+        v["quiet_hours_enabled"]=serde_json::json!(true);v["quiet_from"]=serde_json::json!("23:00");v["quiet_to"]=serde_json::json!("08:00");
+        let cfg=Settings::parse(v.as_object().unwrap()).unwrap();assert_eq!(cfg.backend_agent,"codex");assert_eq!(cfg.backend_wait_ms,20_000);assert!(cfg.quiet_hours.is_some());
+        v["backend_agent"]=serde_json::json!("notallowed");assert!(Settings::parse(v.as_object().unwrap()).is_err());
+        v["backend_agent"]=serde_json::json!("");v["quiet_from"]=serde_json::json!("25:00");assert!(Settings::parse(v.as_object().unwrap()).is_err());
     }
     #[test] fn private_only() {
         assert!(parse_url("ws://192.168.1.2:18789", true).is_ok());

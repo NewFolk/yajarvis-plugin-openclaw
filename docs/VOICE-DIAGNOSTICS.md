@@ -1,16 +1,38 @@
-# Deferred speech diagnostics
+# Диагностика голосовых ответов / Voice diagnostics
 
-0.2.2 completed a real task and audibly announced the result on Station Midi running YaJarvis 0.11.5. Earlier native `host.say` calls reached the core but timed out after 18 seconds without audible output. The built-in web announcement and plugin speech test later both worked. The intermittent root cause was not established; neither a different prompt nor a longer timeout is a proven fix.
+[Руководство пользователя](USER-GUIDE.ru.md) · [Voice modes](YA-JARVIS-0119.md#english)
 
-## Current development build
+Если агент завершил задачу, но колонка молчит, не повторяйте саму задачу. Сначала проверьте доставку и сохранённый результат.
 
-`0.2.3` (hardware-tested as `0.2.3-dev.1`) checks `host.call("dialog.active", {}, 2s)` before attempting an eligible notice. Only events and due notices activate this check. On old cores the exact unsupported-method response enables event-only mode. On active/unknown results the notification remains pending; if a missed `dialog.ended` is detected by idle status, the normal grace is restored. The core itself still protects against interrupting speech, and its acknowledgment does not prove playback.
+## Быстрая проверка
 
-### Diagnose without sending new agent tasks
+1. В карточке OpenClaw Async проверьте **Статус задач** и **Проверить подключение и агентов**.
+2. В **Дополнительных действиях** запустите **Проверить звуковое уведомление**. Это фиксированная голосовая фраза без запроса в OpenClaw. Успех подтверждает этот способ озвучки, но фраза может быть взята из кэша и не проверяет новый диалог.
+3. Проверьте настройки уведомления, DND/тишину, активный разговор, разрешение **Начинать голосовой диалог**. После установки ZIP из файла разрешение нужно включить заново.
+4. В логах YaJarvis (источник Джарвис) отфильтруйте `openclaw-async`, а для ошибок синтеза также `Синтез отклика`.
 
-- From the plugin panel run **Проверить звуковое уведомление**. It submits a fixed sentence through the official native `say` API, without contacting OpenClaw.
-- Use **Статус задач** / **Диагностика подключения (без секретов)** to see pending notice count, voice gate and dialog API mode.
-- In YaJarvis `/logs` filter `openclaw-async` and `озвучка`. Look for `agent.wait`, `dialog/probe`, `notify`, `notify/error`. `Ядро приняло запрос озвучки` means the request reached the core, not that it was heard.
-- If a notice was not heard, retrieve the existing result via `openclaw_result`. Never resubmit the original task just to test speech.
+| Событие | Что означает |
+|---|---|
+| `agent: Отправка задачи (одна попытка)` | Начата отправка новой задачи. |
+| `agent: Приём подтверждён Gateway` | Gateway подтвердил приём, но задача может ещё выполняться. |
+| `agent.wait: Получен конечный статус и текст результата` | Итог сохранён в журнале. |
+| `deferred: Ядро приняло результат в исходный диалог` | Принят `dialog.complete`, но не обязательно озвучен. |
+| `notify/announce: YaJarvis подтвердил окончание озвучки` | Ядро подтвердило завершение объявления. Человек мог его не услышать. |
+| `notify/start: Ядро приняло запрос нового диалога` | Ядро приняло `dialog.start`, но вступление ещё может не прозвучать. |
+| `result: Сохранённое состояние задачи прочитано` | Чтение существующего результата, без запуска новой задачи. |
 
-Source references: [v0.11.7 native speech and separate session](https://github.com/newfpv/YaJarvis/blob/v0.11.7/jarvis/core/src/engine.rs#L5214-L5245), [callback response](https://github.com/newfpv/YaJarvis/blob/v0.11.7/jarvis/core/src/plugins/bridge.rs#L284-L291). Historical A/B test proved only that native announcement and native plugin speech can work; it did not establish the cause of earlier timeouts. Core/API changes are needed for reliable playback acknowledgment and initiating or restoring a conversational session.
+## Типовые ситуации
+
+- **Нет отдельного уведомления:** если результат был передан в исходный разговор, отдельный дубль не нужен. Если активен другой диалог, плагин ждёт освобождения; если включена тишина, ядро может пропустить уведомление. Пропущенные или неоднозначные уведомления автоматически не повторяются.
+- **Новый диалог не разрешён:** проверьте отдельный переключатель в карточке плагина. Ядро может отклонить запуск также из-за выбранного профиля, занятой колонки, отключённого микрофона или DND.
+- **`Синтез отклика: тайм-аут генерации` / `не удалось озвучить первую реплику`:** ядро приняло запрос, но не смогло сгенерировать открывающую фразу. Эта ситуация периодически наблюдалась в YaJarvis 0.11.9. Проверка обычного объявления может при этом успешно работать (другой путь синтеза и возможный кэш). Используйте «Голосовое уведомление» как альтернативу. Причина тайм-аутов не доказана.
+- **Джарвис повторно задаёт вопрос агенту:** попросите явно «Прочитай сохранённый результат OpenClaw от [агент], не запускай новую задачу». В логе должен быть `openclaw_result`, не `ask_openclaw`. Проверьте [промпт GPT-Live](GPT-LIVE-PROMPT-ASYNC.md). Модель может ошибиться при выборе инструмента; не подтверждайте новое действие, если нужен только результат.
+
+## English quick checklist
+
+- Check task status and Gateway connection in the plugin panel. Test speech under maintenance actions (no Gateway task is sent). A cached test phrase is not proof of fresh synthesis or successful new-dialogue opening.
+- Verify separate notification settings, DND/quiet hours, active dialogue and the proactive-dialogue grant, which is reset by file ZIP updates.
+- Filter YaJarvis logs for `openclaw-async`. Gateway ACK means accepted work; `agent.wait` terminal means completion observed; deferred/start ACK means the core accepted delivery, not necessarily playback. `notify/announce` completion is the core's playback acknowledgment. `result` means local saved-result retrieval.
+- If first-phrase generation times out, select Voice announcement and ask explicitly for the saved result using `openclaw_result`. Do not repeat the original job. The underlying synthesis failure has not been conclusively explained.
+
+See [test evidence](TESTING.md), [architecture](ARCHITECTURE.md) and [YaJarvis 0.11.9 opening implementation](https://github.com/newfpv/YaJarvis/blob/8b73efa8e00d880c8a5ad6a40cc7f314187fcc05/jarvis/core/src/engine.rs#L5177-L5196). Logs from the core can contain excerpts of your requests and answers; sanitize them before sharing.

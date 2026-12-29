@@ -1,42 +1,133 @@
-# YaJarvis OpenClaw user guide
+# User guide
 
-[README](../README.en.md) · [Русский](USER-GUIDE.ru.md)
+[← Home](../README.en.md) · [Русский](USER-GUIDE.ru.md)
 
-## Features and limitations
+## 1. How it works
 
-- `ask_openclaw(message, agent?)`: submit a task once, with a unique run ID. If completed within the configured 0–5 s inline window, return the result to the current Live turn; otherwise return status and task ID.
-- `openclaw_result(task_id?, agent?)`: retrieve a previous task's result or status, without resubmitting it.
-- Persistent authenticated WebSocket, agent allowlist, separate sessions for each agent/device/label, and `agent.wait` observations. Unacknowledged or timed-out jobs are not replayed.
-- Deferred native speech, gated by voice events and, since YaJarvis 0.11.6, optional `dialog.active` checks. On an explicit unsupported-method response, the 0.11.5 event-only mechanism remains available.
-- Deferred notifications are separate short speech sessions, not additions to an active GPT-Live context. Playback acknowledgment and automatic Live-session resumption are not available. The next dialogue can retrieve the saved result.
+```text
+Microphones ↔ YaJarvis ↔ GPT-Live
+                          ↕ ask_openclaw / openclaw_result
+                     OpenClaw Async
+                          ↕ WebSocket (WSS)
+                     OpenClaw Gateway ↔ Agents
+```
 
-Supported targets are Linux ARM64/aarch64 and ARMv7 hard-float, YaJarvis 0.11.5+ (API 2), with the audited OpenClaw Gateway 2026.11.12, protocol 4. The user validated 0.2.2 on Station Midi with YaJarvis 0.11.5 and 0.2.3-dev.1 on 0.11.7. Version 0.2.3 promotes the accepted behavior unchanged. The new build’s 0.11.5 fallback was verified by automated tests, not on hardware. Other platforms and gateway versions are not claimed tested.
+Ordinary conversation stays with the voice assistant. When an external agent is needed, `ask_openclaw` submits the task. Long tasks continue even after the voice conversation ends. `openclaw_result` retrieves the saved answer without resubmitting the work.
 
-## Installation and setup
+## 2. Compatibility
 
-1. Install from the YaJarvis community catalog, or download `jarvis-plugin-arm64.zip` / `jarvis-plugin-armv7.zip` for your architecture plus `SHA256SUMS` from a [stable GitHub Release](https://github.com/NewFolk/yajarvis-plugin-openclaw/releases/latest) or workflow artifact `openclaw-<version>`. The ZIP contains exactly `plugin.json` and a static Linux executable `plugin`. Verify its checksum.
-2. Install through the YaJarvis web panel (Plugins). Update **over** the existing `openclaw-async` plugin; do not uninstall it, as removal in newer YaJarvis versions deletes data such as pairing and task journals. Disable the historical Lua MVP if installed; it exposes the same tool name.
-3. Configure private Gateway URL such as `wss://gateway.home:18789`, token, allowed agent IDs and default agent. In the HAOS add-on check actual LAN access mode, bind mode, gateway port and token authentication. Home Assistant Ingress and the OpenAI HTTP API are not required.
-4. Use a valid TLS certificate with matching hostname. Optionally paste the public CA PEM. Unencrypted WS requires explicit opt-in and a private IP; it exposes credentials and messages to the network. Do not expose the Gateway to the public Internet.
-5. Run the connection and agent check. If `PAIRING_REQUIRED`, run `openclaw devices list` in an authorized Gateway terminal, verify the expected new device and approve its exact request ID with `openclaw devices approve <requestId>`. Recheck connectivity. Device scopes are `operator.read` and `operator.write`, which are broad trusted Gateway privileges; the local allowlist is not server-side authorization.
-6. Append the [GPT-Live routing prompt](GPT-LIVE-PROMPT-ASYNC.md) to the assistant profile and test safe read-only agent requests. Ordinary conversation stays with the built-in assistant.
-
-Prereleases are installed manually. YaJarvis ignores SemVer suffixes for version comparison, so install the final stable ZIP over a matching numeric dev version manually; never uninstall to change branches.
-
-## Settings
-
-| Setting | Meaning |
+| Component | Requirements |
 |---|---|
-| Default agent / allowed agents | Exact IDs; default must be on the allowlist |
-| Session mode / label | Persistent per agent/device/label, or unique stateless sessions |
-| Fast response window | 0–5000 ms, default 2500; zero returns local queue ID immediately |
-| Observation limit | 1–1440 minutes, default 60; expiry does not cancel server execution |
-| Notification | `ready` announces readiness without contents, `summary` reads first 500 characters, `off` retrieves only on request |
+| YaJarvis | **0.11.9+** for this release. For older cores, use [0.2.4](https://github.com/NewFolk/yajarvis-plugin-openclaw/releases/tag/v0.2.4). |
+| Speaker | YaJarvis-compatible Linux ARM64/aarch64 or ARMv7 hard-float. ARM64 has physical-speaker acceptance; ARMv7 is a build/emulation target, not physically tested. |
+| Gateway | Verified with OpenClaw 2026.11.12, WebSocket protocol 4. Other versions are not claimed tested. |
+| Voice | GPT-Live with tool calling. GPT-Live subscription can also use the optional experimental text backend. |
 
-Use `ready` for privacy in shared rooms. `summary` is a literal fragment, not a second model call. Unknown job outcomes are never automatically resubmitted. Inspect the Gateway before acknowledging unknown outcomes and unlocking a session.
+## 3. Installation
 
-## Diagnostics and security
+**Recommended:** in the YaJarvis web panel open **Plugins → Catalog → Community**, find **OpenClaw Async**, and install. The catalog chooses the package for your speaker architecture.
 
-The plugin panel has connection diagnostics, agent listing, test speech and task status. Use `/logs` in YaJarvis, select Jarvis and filter `openclaw-async`. The password input is intentionally cleared after save by YaJarvis; a blank input preserves the stored token. The diagnostics report token presence only. Speech ACK is not evidence of audible playback.
+For a manual installation, download one ZIP from [GitHub Releases](https://github.com/NewFolk/yajarvis-plugin-openclaw/releases/latest):
 
-The Rust process restricts network destinations to RFC1918/ULA and keeps TLS validation enabled. Rust does not use the Lua network allowlist sandbox; protect the Gateway with firewall and server-level authorization. The plugin does not log tokens or verbatim jobs, but YaJarvis core can log clipped tool arguments/results and speech text. Never publish unredacted logs or private configuration. See [security policy](../SECURITY.md), [voice diagnostics](VOICE-DIAGNOSTICS.md), and [acceptance tests](TESTING.md).
+| Architecture | File |
+|---|---|
+| ARM64 / aarch64 | `jarvis-plugin-arm64.zip` |
+| ARMv7 hard-float | `jarvis-plugin-armv7.zip` |
+
+Verify the SHA256 in `SHA256SUMS`, then upload the installable ZIP through the plugin panel. GitHub's Source code archive is not an installable package.
+
+> **Updating:** install over OpenClaw Async, without uninstalling. Removing the plugin can erase pairing and saved tasks. After each file ZIP update, re-enable the core's separate permission to start voice conversations if you use that feature. The core deliberately resets this consent. You must also manually install the final stable ZIP over a matching numeric RC version. Disable a historical Lua MVP if present, because it registers the same tool name.
+
+## 4. Connect Gateway
+
+OpenClaw may run as a standalone Gateway or as an HAOS add-on. The plugin needs direct WebSocket access on a private network; Home Assistant Ingress and the HTTP Chat Completions endpoint are not needed.
+
+**On the OpenClaw side:**
+
+1. Configure token authentication and a LAN-accessible secure endpoint. For HAOS check `access_mode`, `gateway_bind_mode`, `gateway_port`, and `gateway_auth_mode`. LAN HTTPS can be terminated by the add-on's built-in proxy; use the actual exposed LAN address and port, not merely the Gateway bind address.
+2. Use a URL such as `wss://gateway.home:18789`, with no path. The hostname/IP must match the TLS certificate. For a private CA, obtain the public PEM CA certificate.
+3. Keep the Gateway off the public Internet. TLS verification remains enabled. Plain `ws://` is possible only with explicit opt-in and a literal private IP; it exposes messages and credentials to the local network.
+
+**On YaJarvis:** open the OpenClaw Async settings panel.
+
+| Setting | Example | What to enter |
+|---|---|---|
+| Gateway URL | `wss://gateway.home:18789` | Actual private LAN endpoint. |
+| Gateway token | — | OpenClaw token, not a GPT-Live key or HA token. |
+| Allowed agents | `homeassistant, codex, main` | Exact existing agent IDs. You may allow just one agent. |
+| Default agent | `homeassistant` | Pick an allowed agent for requests with no explicit agent. |
+
+If needed, expand advanced connection settings and enter the **public CA certificate (PEM)**. Never enter a private key.
+
+Save, then run the connection and agent check. The password field being empty after save is intentional: YaJarvis hides the stored token, and the diagnostic reports whether it is present. If you see `PAIRING_REQUIRED`, open your authorized OpenClaw terminal:
+
+```sh
+openclaw devices list
+openclaw devices approve <requestId>
+```
+
+Approve only the expected new YaJarvis OpenClaw device, replacing the placeholder with its exact request ID. Run the connection check again; the Gateway version and agent list should appear. Discovery does not automatically add agents to your allowlist.
+
+> The device requests broad `operator.read` and `operator.write` scopes. The local allowlist is not a server authorization boundary. See [security](../SECURITY.md).
+
+## 5. Configure the assistant and try a request
+
+Keep ordinary GPT-Live in the assistant profile. Append the [English tool-mode prompt](GPT-LIVE-PROMPT-ASYNC.md#tool-mode-english) to the assistant's personality/system instructions. You do not need to select OpenClaw as a text backend to use the tools.
+
+| Goal | Example voice request |
+|---|---|
+| Ordinary conversation | “Jarvis, why is the sky blue?” |
+| Default agent | “Jarvis, ask OpenClaw for the current date.” |
+| Specific agent | “Jarvis, ask Codex to check the project status without changing anything.” |
+| Home automation | “Jarvis, ask homeassistant whether the living-room lights are on.” |
+| Retrieve a previous result | “Jarvis, read the saved OpenClaw result from homeassistant; don't start a new task.” |
+| Follow up | “Which room was that in?” |
+
+When repeating a previous result, explicitly request the saved result, not a new task. Voice-model routing is probabilistic; check that it calls `openclaw_result`, not `ask_openclaw`, for retrieval.
+
+## 6. Notifications and dialogue continuity
+
+Returning results to the current conversation is enabled by default. Fast tasks return directly; slower results can be delivered into the original conversation while a valid native continuation ticket exists. Otherwise the result remains in the journal and the configured separate notification is attempted when appropriate (not after uncertain accepted delivery).
+
+Two settings work together:
+
+| What to report | How to report | Behavior |
+|---|---|---|
+| Announce readiness | Voice announcement | “The agent's answer is ready”; no microphone listening. **Default.** |
+| Read the beginning | Voice announcement | Reads up to 500 characters of the answer. |
+| Announce readiness | Start a new dialogue | Asks whether you want the result; answer without another wake word. |
+| Read the beginning | Start a new dialogue | Reads an actual short excerpt; if longer, asks “Continue?”. Then opens a new conversation. |
+| No notification | — | No separate notice; direct in-dialog results and explicit retrieval remain available. |
+
+The compatibility speech mode uses legacy `say` without playback confirmation. Proactive dialogue is experimental and needs the core's separate permission to start a voice conversation. It starts a **new** conversation rather than reopening the original one. First-phrase synthesis may time out; retrieve the saved result instead of repeating the task. In shared spaces use readiness-only notifications if the result may contain private information.
+
+Read [voice modes, time limits and the optional text backend](YA-JARVIS-0119.md#english) for more detail.
+
+## 7. Advanced settings
+
+Defaults are usually sufficient.
+
+| Setting | Default | Purpose |
+|---|---|---|
+| Session memory / branch | Persistent, `voice` | Separate agent/device/branch history. Change the branch or use stateless mode for a fresh history. |
+| Return to current conversation | On | Uses `dialog.complete` when the core provides a continuation ticket. |
+| Fast response window | 2500 ms (0–5000) | Immediate tool wait, **not** the maximum task duration. |
+| Observation limit | 60 minutes (1–1440) | How long to observe task completion; expiry does not cancel server execution. |
+| Custom quiet hours | Off | Applies to separate announcements. Use the speaker's DND for proactive dialogues. |
+| Backend agent | Default agent | Only when OpenClaw Async is selected as the GPT-Live subscription question handler. |
+| Backend response window | 15000 ms (0–20000) | Synchronous wait for the text backend, with slower work continuing in the background. |
+
+## 8. Troubleshooting
+
+| Symptom | Check |
+|---|---|
+| Connection failure | LAN address/port, TLS/CA, private address, firewall. |
+| `PAIRING_REQUIRED` | Approve the expected paired device at the Gateway. |
+| Agent not allowed | Exact ID in the allowlist and valid default-agent choice. |
+| Missing notification | Notification setting, quiet hours/DND, active dialogue and proactive-dialogue permission. |
+| No audio after completion | Run the speech test under maintenance actions; retrieve the saved result. |
+| Unknown task outcome | Inspect task status and Gateway; never automatically resubmit. |
+
+The plugin panel provides connection and agent verification, task status, and maintenance actions (diagnostics without secrets, speech test, confirmation of unknown outcomes, and pairing reset). In YaJarvis logs select the Jarvis source and filter `openclaw-async`; see [speech diagnostics](VOICE-DIAGNOSTICS.md). Do not publish raw logs, tokens, private keys or configurations: the core may log clipped task messages and results.
+
+[Test evidence](TESTING.md) · [Security policy](../SECURITY.md)

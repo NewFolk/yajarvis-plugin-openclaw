@@ -4,33 +4,35 @@
 
 [Русский](README.md) · [Download](https://github.com/NewFolk/yajarvis-plugin-openclaw/releases/latest) · [Changelog](CHANGELOG.md)
 
-Connect [YaJarvis](https://github.com/newfpv/YaJarvis) directly to [OpenClaw Gateway](https://github.com/openclaw/openclaw). Keep natural Live voice conversation while delegating complex tasks to OpenClaw agents — without an extra server or Home Assistant proxy.
-
-## Features
-
-- **Native GPT-Live:** ordinary conversation stays with the voice assistant.
-- **Asynchronous jobs:** agents can keep working after the voice dialog ends.
-- **Voice notifications:** readiness or result excerpts are announced after active conversations.
-- **Multiple agents:** separate sessions, allowlist, and voice-based agent selection.
-- **Secure direct connection:** Gateway WebSocket, TLS and pairing; unknown task outcomes are not automatically resubmitted.
+Delegate tasks to [OpenClaw](https://github.com/openclaw/openclaw) agents directly from a [YaJarvis](https://github.com/newfpv/YaJarvis) speaker. Keep ordinary GPT-Live conversation fast and send complex requests to agents over an authenticated Gateway connection. No additional server, separate STT/TTS, or Home Assistant proxy.
 
 > “Jarvis, ask the Codex agent to check the project status.”
 
+## Features
+
+- Choose an allowed agent by name, with separate conversation history for each agent.
+- Run long tasks in the background and return results to the ongoing voice dialogue when it is still available.
+- Announce readiness, read the beginning of a result, or start a new conversation.
+- Retrieve saved results without submitting the original task again.
+
 ## Quick start
 
-1. In YaJarvis, open **Plugins → Catalog → Community** and install **OpenClaw Async**, or [download the ZIP](https://github.com/NewFolk/yajarvis-plugin-openclaw/releases/latest) for your architecture.
-2. Configure the Gateway URL, token, and allowed agents. Check connectivity and approve pairing if required.
-3. Add the [GPT-Live prompt](docs/GPT-LIVE-PROMPT-ASYNC.md) to your assistant profile.
+1. Update YaJarvis to **0.11.9 or later**. Open **Plugins → Catalog → Community → OpenClaw Async**, or download your architecture's ZIP: ARM64 or ARMv7.
+2. Enter the Gateway URL, token, allowed agents, and default agent. Run the connection and agent check; approve pairing in OpenClaw if requested.
+3. Add the [ready-to-copy prompt](docs/GPT-LIVE-PROMPT-ASYNC.md#tool-mode-english) to your assistant profile. Say: “Jarvis, ask OpenClaw for the current date and time.”
 
-Linux ARM64 and ARMv7 are supported. ARMv7 has build and emulation coverage, but no physical speaker testing yet. See [compatibility](docs/USER-GUIDE.en.md#features-and-limitations) for validated YaJarvis and Gateway versions.
-
-**Important:** update in place; do not uninstall the existing plugin. Deferred speech does not resume the original Live session.
+Start with **Voice announcement**. Proactive dialogue and the text backend are additional experimental features. Update over the existing installation; do not uninstall the plugin.
 
 ## Documentation
 
-- [Gateway setup, settings and diagnostics](docs/USER-GUIDE.en.md)
-- [Architecture and limitations](docs/ARCHITECTURE.md) · [Security](SECURITY.md)
-- [Test status](docs/TESTING.md) · [Voice diagnostics](docs/VOICE-DIAGNOSTICS.md)
-- [Building](docs/BUILDING.md) · [Development and releases](CONTRIBUTING.md) · [Community catalog](docs/PUBLISHING.md)
+| Guide | Contents |
+|---|---|
+| [User guide](docs/USER-GUIDE.en.md) | Installation, Gateway, settings, and example requests |
+| [Voice modes](docs/YA-JARVIS-0119.md#english) | Deferred results, announcements, new dialogues, and the text backend |
+| [GPT-Live prompt](docs/GPT-LIVE-PROMPT-ASYNC.md#tool-mode-english) | What to add to your assistant profile |
+| [Voice diagnostics](docs/VOICE-DIAGNOSTICS.md) | What to check when audio is missing |
+| [Compatibility](docs/USER-GUIDE.en.md#2-compatibility) · [Test evidence](docs/TESTING.md) | Tested devices and known limitations |
+
+[Architecture](docs/ARCHITECTURE.md) · [Security](SECURITY.md) · [Development](CONTRIBUTING.md) · [Building](docs/BUILDING.md)
 
 Independent community plugin · [MIT License](LICENSE)

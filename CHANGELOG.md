@@ -1,5 +1,53 @@
 # Changelog
 
+## 0.3.0-rc.1 — Release candidate (2026-12-29)
+
+**Requires YaJarvis 0.11.9 or later.** This candidate introduces the native deferred-answer workflow, without changing the existing OpenClaw Gateway pairing, task journal or agent sessions. Install over the existing plugin, not by uninstalling it. Older cores can remain on 0.2.4.
+
+### What's new
+
+- **Answers in the original conversation:** use YaJarvis `dialog.complete` when a valid continuation ticket is available. The agent can run in the background without blocking ordinary GPT-Live interactions; a closed or expired conversation does not cancel the Gateway task.
+- **Configurable voice notifications:** readiness or actual result excerpt, separate playback-confirming `dialog.announce`, or optional proactive `dialog.start`. Reading the saved answer, including with an empty task ID after an announcement, does not submit a new Gateway task.
+- **Simpler settings:** one allowlisted default-agent selector, grouped advanced settings, connection/agent checks and a maintenance menu.
+- **Experimental text backend:** optionally delegate substantive questions from a separate GPT-Live subscription profile to OpenClaw with bounded synchronously awaited results and durable background jobs.
+- **Safety:** identical requests within the same host user turn are deduplicated; unknown submission or delivery outcomes are not replayed. Installable ARM64 and ARMv7 packages retain the same plugin ID.
+
+### Upgrade and known limitations
+
+- Start with voice announcements, the default. After each file ZIP update, re-enable the core's separate permission to start a voice conversation if using `dialog.start`. Proactive dialogue is experimental: intermittent first-phrase synthesis timeouts were observed on YaJarvis 0.11.9, and summary + new-dialog delivery has not yet been retested on hardware. If an announcement is missed, read the saved answer instead of repeating the task.
+- The text backend is experimental and has no `dialog.complete` ticket. Neither mode guarantees that OpenClaw completes within a voice timeout. For details and examples: [Русское руководство](docs/USER-GUIDE.ru.md), [English guide](docs/USER-GUIDE.en.md), [voice modes](docs/YA-JARVIS-0119.md), [GPT-Live prompt](docs/GPT-LIVE-PROMPT-ASYNC.md).
+- **Hardware status:** on YaJarvis 0.11.9, the owner confirmed native deferred results in the original GPT-Live dialogue, playback-confirming announcements after task completion, and proactive dialogue with saved-result retrieval without a second Gateway submission (dev.2–dev.4). The latest dev.5 passed 38 Rust unit/mock and framed RPC tests and ARM64 package verification; its summary-mode opening still awaits station testing. The optional text backend and ARMv7 are not physically tested. CI verifies the exact RC build; see [test evidence](docs/TESTING.md).
+
+## 0.3.0-dev.5 — Local development (2026-12-29)
+
+- Respect both notification settings for `dialog.start`: ready-only keeps the original proven question; summary mode starts with a short actual result excerpt, then opens a new dialogue. Long replies get a continuation question. Keep the whole opening at most 180 characters to account for the core's 20 s synthesis limit. No change to separate announcement delivery, agent/session isolation or stored-result retrieval.
+- Hardware status: dev.4 new-dialog opening and saved-result lookup confirmed by owner; new summary opening requires a targeted station retest. No publication.
+
+## 0.3.0-dev.4 — Local development (2026-12-29)
+
+- Restore the exact new-dialog opening phrase from dev.2 to isolate a possible phrase-dependent synthesis regression observed with dev.3. Preserve the result-selector fix, tool descriptions, journal and all other runtime behavior.
+- Hardware status: owner confirmed the new-dialog retest (16:09 local); core opened the dialogue, and GPT-Live read the saved answer using an empty task ID with no new Gateway submission afterward. Three initial-phrase synthesis failures were observed on dev.3; one successful test of dev.4 does not establish a causal relationship with the changed phrase or exclude future synthesis timeouts. No publication.
+
+## 0.3.0-dev.3 — Local development (2026-12-29)
+
+- Fix result retrieval after `dialog.start`: GPT-Live sent an empty optional `task_id`, which was incorrectly treated as an explicit ID. Empty, whitespace-only, omitted and null selectors now resolve consistently; the announced job takes priority over newer tasks when no explicit ID is supplied and the agent matches. Invalid explicit selectors and the agent allowlist remain enforced.
+- Clarify tool descriptions, the opening question and error handling so reading saved results does not trigger a new task. Add regression tests using the observed tool arguments, competing journal entries and unchanged task count.
+- Hardware status: announced-result retrieval fix awaits a retest on the station; no publication.
+
+## 0.3.0-dev.2 — Local development (2026-12-29)
+
+- Replace duplicate agent fields with one live allowlisted default-agent selector; preserve existing field key and saved selection. When exactly one agent is allowed and the previous selection is invalid, select it in the draft; with multiple agents, require a choice.
+- Keep essential settings visible, collapse connection, sessions, voice timing and optional backend into native panel sections. Localized labels and conditional visibility; no removal of runtime controls.
+- Consolidate maintenance actions, add confirmation before pairing reset. Require YaJarvis 0.11.9 for the dynamic settings UI; older stable plugin remains available.
+- Hardware status (2026-12-29): owner reported normal conversation on official YaJarvis 0.11.9; three real native deferred tasks delivered to the original GPT-Live dialogue (42.155 s, 10.815 s, 13.761 s). Later tests confirmed new-dialog start and playback-confirmed announcements, but an empty task ID caused three duplicate read-only requests in the new-dialog retrieval scenario (fixed in dev.3). The optional backend awaits testing. Local development only; see [test evidence](docs/TESTING.md).
+
+## 0.3.0-dev.1 — Local development (2026-12-29)
+
+- Experimental YaJarvis 0.11.9 API 2 support: one-shot in-dialog deferred tool results, playback-aware announcements, optional new dialogue after completion (explicit owner consent).
+- Optional GPT-Live subscription delegation via `llm.chat`, bounded wait and independent durable tasks; ordinary tool mode remains available.
+- Deduplicate identical calls within a host user turn, dynamic agent choices, bounded quiet hours for announcements, legacy callback fallback.
+- Hardware status: pending acceptance on the official 0.11.9 core; not a public release.
+
 ## 0.2.4 — Stable (2026-12-27)
 
 - Add Linux ARMv7 EABI hard-float support alongside ARM64. GitHub Actions builds and verifies both installable ZIPs, using the same plugin ID, version, settings, and runtime source.

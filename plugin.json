@@ -1,93 +1,66 @@
 {
   "id": "openclaw-async",
   "name": "OpenClaw Async",
-  "version": "0.2.4",
-  "description": "Асинхронные задания OpenClaw Gateway и отложенные голосовые уведомления через YaJarvis.",
+  "version": "0.3.0-rc.1",
+  "description": "Общайтесь с агентами OpenClaw голосом. Задачи выполняются даже после завершения разговора.",
   "author": "NewFolk",
   "kind": "rust",
   "arch": "arm64",
   "main": "plugin",
   "api": 2,
-  "min_core": "0.11.5",
+  "min_core": "0.11.9",
   "category": "assistant",
   "icon": "link",
   "provides": [
     "tools",
-    "events"
+    "events",
+    "llm"
   ],
   "permissions": [
     "tools",
     "events",
     "say",
-    "dialog"
+    "dialog",
+    "dialog.complete",
+    "dialog.start"
   ],
   "reboot_on_update": false,
   "settings": [
     {
       "key": "gateway_url",
-      "label": "OpenClaw Gateway URL",
+      "label": "Адрес OpenClaw Gateway",
       "type": "text",
       "default": "",
       "required": true,
-      "hint": "Например wss://gateway.home:18789 или ws://192.168.1.20:18789. URL без пути."
+      "hint": "Например wss://gateway.home:18789. URL без пути."
     },
     {
       "key": "api_token",
-      "label": "Gateway token",
+      "label": "Токен Gateway",
       "type": "password",
       "default": "",
       "required": true,
-      "hint": "Токен Gateway, не токен HA или модели. Нужен для первоначального подключения."
+      "hint": "Токен OpenClaw, не Home Assistant и не модели."
     },
     {
-      "key": "allow_ws",
-      "label": "Разрешить незашифрованный WS в LAN",
-      "type": "bool",
-      "default": false,
-      "hint": "Только частный IP. Токен и текст передаются без TLS. Для WSS не требуется."
-    },
-    {
-      "key": "gateway_ca_pem",
-      "label": "Дополнительный CA сертификат (PEM)",
+      "key": "allowed_agents",
+      "label": "Разрешённые агенты",
       "type": "textarea",
-      "default": "",
-      "hint": "Для WSS с локальной CA: только публичный CA-сертификат, без приватного ключа. Проверка TLS и hostname остаётся включённой."
+      "default": "main",
+      "required": true,
+      "hint": "ID агентов через запятую. Выбор ограничивает доступ с колонки."
     },
     {
       "key": "default_agent",
       "label": "Агент по умолчанию",
-      "type": "text",
-      "default": "main",
-      "required": true
-    },
-    {
-      "key": "allowed_agents",
-      "label": "Список разрешённых агентов",
-      "type": "textarea",
+      "type": "select",
       "default": "main",
       "required": true,
-      "hint": "ID через запятую, пробел или перевод строки."
-    },
-    {
-      "key": "session_mode",
-      "label": "Сессии",
-      "type": "select",
-      "options": [
-        "persistent",
-        "stateless"
-      ],
-      "default": "persistent"
-    },
-    {
-      "key": "session_label",
-      "label": "Ветка сессии",
-      "type": "text",
-      "default": "voice",
-      "hint": "Измените для нового диалога. Только a-z, 0-9, _ и -."
+      "hint": "Используется, если не указан другой агент."
     },
     {
       "key": "notification",
-      "label": "Отложенная озвучка",
+      "label": "Что сообщать после задачи",
       "type": "select",
       "options": [
         "ready",
@@ -95,17 +68,94 @@
         "off"
       ],
       "default": "ready",
-      "hint": "ready — сообщить о готовности; summary — произнести первые 500 символов ответа; off — только по запросу."
+      "hint": "",
+      "option_labels": {
+        "ready": "Сообщить о готовности",
+        "summary": "Прочитать начало ответа",
+        "off": "Не уведомлять (только по запросу)"
+      }
     },
     {
-      "key": "observe_minutes",
-      "label": "Сколько ждать результат (мин)",
-      "type": "range",
-      "min": 1,
-      "max": 1440,
-      "step": 1,
-      "default": 60,
-      "hint": "Локальный предел наблюдения, не отменяет задачу в OpenClaw."
+      "key": "notification_delivery",
+      "label": "Как сообщать",
+      "type": "select",
+      "options": [
+        "announce",
+        "dialog",
+        "say"
+      ],
+      "option_labels": {
+        "announce": "Голосовое уведомление",
+        "dialog": "Начать новый диалог",
+        "say": "Простая озвучка (совместимость)"
+      },
+      "default": "announce",
+      "hint": "Новый диалог: выбранное уведомление прозвучит, затем Джарвис будет слушать. Разрешите плагину начинать разговор.",
+      "visible_if": [
+        {
+          "key": "notification",
+          "one_of": [
+            "ready",
+            "summary"
+          ]
+        }
+      ]
+    },
+    {
+      "key": "allow_ws",
+      "label": "Разрешить WS без шифрования",
+      "type": "bool",
+      "default": false,
+      "hint": "Только частный IP. Предпочтителен WSS.",
+      "section": "Подключение — дополнительные параметры"
+    },
+    {
+      "key": "gateway_ca_pem",
+      "label": "Локальный CA-сертификат (PEM)",
+      "type": "textarea",
+      "default": "",
+      "hint": "Только для WSS с собственным CA. Без приватного ключа.",
+      "section": "Подключение — дополнительные параметры"
+    },
+    {
+      "key": "session_mode",
+      "label": "Память между запросами",
+      "type": "select",
+      "options": [
+        "persistent",
+        "stateless"
+      ],
+      "default": "persistent",
+      "section": "Сессии и память",
+      "option_labels": {
+        "persistent": "Продолжать сессию каждого агента",
+        "stateless": "Новая сессия на каждый запрос"
+      },
+      "hint": ""
+    },
+    {
+      "key": "session_label",
+      "label": "Название ветки сессии",
+      "type": "text",
+      "default": "voice",
+      "hint": "Меняйте только для новой истории. a-z, 0-9, _ и -.",
+      "section": "Сессии и память",
+      "visible_if": [
+        {
+          "key": "session_mode",
+          "one_of": [
+            "persistent"
+          ]
+        }
+      ]
+    },
+    {
+      "key": "deferred_results",
+      "label": "Возвращать результат в текущий разговор",
+      "type": "bool",
+      "default": true,
+      "hint": "Если разговор ещё открыт, передать агентский ответ модели напрямую.",
+      "section": "Голос и время ожидания"
     },
     {
       "key": "inline_wait_ms",
@@ -114,9 +164,68 @@
       "min": 0,
       "max": 5000,
       "step": 500,
-      "unit": "ms",
+      "unit": "мс",
       "default": 2500,
-      "hint": "Если агент успеет, вернуть ответ в текущую Live-сессию. Иначе вернуть статус и сообщить о результате позднее. 0 — сразу вернуть task_id."
+      "hint": "Если задача не успеет завершиться, выполняется дальше в фоне.",
+      "section": "Голос и время ожидания"
+    },
+    {
+      "key": "observe_minutes",
+      "label": "Максимальное время наблюдения",
+      "type": "range",
+      "min": 1,
+      "max": 1440,
+      "step": 1,
+      "default": 60,
+      "hint": "Не отменяет задачу на стороне OpenClaw.",
+      "section": "Голос и время ожидания",
+      "unit": "мин"
+    },
+    {
+      "key": "quiet_hours_enabled",
+      "label": "Свои тихие часы для уведомлений",
+      "type": "bool",
+      "default": false,
+      "hint": "Для обычной озвучки. Для новых диалогов действует DND колонки.",
+      "section": "Голос и время ожидания"
+    },
+    {
+      "key": "quiet_from",
+      "label": "Тишина с",
+      "type": "text",
+      "options_source": "time",
+      "visible_if": "quiet_hours_enabled",
+      "default": "23:00",
+      "section": "Голос и время ожидания"
+    },
+    {
+      "key": "quiet_to",
+      "label": "Тишина до",
+      "type": "text",
+      "options_source": "time",
+      "visible_if": "quiet_hours_enabled",
+      "default": "08:00",
+      "section": "Голос и время ожидания"
+    },
+    {
+      "key": "backend_agent",
+      "label": "Агент бэкенда",
+      "type": "select",
+      "default": "",
+      "hint": "Используется только если в профиле GPT-Live выбран OpenClaw Async.",
+      "section": "OpenClaw как текстовый бэкенд GPT-Live"
+    },
+    {
+      "key": "backend_wait_ms",
+      "label": "Окно ответа бэкенда",
+      "type": "range",
+      "min": 0,
+      "max": 20000,
+      "step": 1000,
+      "unit": "мс",
+      "default": 15000,
+      "hint": "До 20 секунд, затем задача продолжает выполняться в фоне.",
+      "section": "OpenClaw как текстовый бэкенд GPT-Live"
     }
   ],
   "actions": [
@@ -125,24 +234,13 @@
       "label": "Проверить подключение и агентов"
     },
     {
-      "id": "diagnostics",
-      "label": "Диагностика подключения (без секретов)"
-    },
-    {
-      "id": "test-speech",
-      "label": "Проверить звуковое уведомление"
-    },
-    {
       "id": "task-status",
       "label": "Статус задач"
     },
     {
-      "id": "reset-pairing",
-      "label": "Сбросить сохранённый токен устройства"
-    },
-    {
-      "id": "ack-unknown",
-      "label": "Снять блокировки после проверки задач"
+      "id": "maintenance",
+      "label": "Дополнительные действия"
     }
-  ]
+  ],
+  "live_page": true
 }
