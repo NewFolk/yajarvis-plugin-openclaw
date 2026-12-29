@@ -1,5 +1,33 @@
 # Changelog
 
+## 0.3.0 — Stable (2026-12-29)
+
+**Требуется YaJarvis 0.11.9 или новее / Requires YaJarvis 0.11.9 or later.**
+
+Большое обновление OpenClaw Async: теперь результат длительной задачи может вернуться прямо в исходный GPT-Live-диалог, а отдельные голосовые уведомления используют новые штатные API YaJarvis. Существующие настройки, pairing, сессии агентов и журнал задач сохраняются.
+
+### What's new / Что нового
+
+- **Native deferred results / Отложенные ответы:** use `dialog.complete` to return the actual agent result directly to the original conversation while a valid continuation ticket exists. Otherwise the task continues independently and its saved result can be retrieved.
+- **Voice notifications / Голосовые уведомления:** announce readiness or read an excerpt, with core playback acknowledgment through `dialog.announce`. Experimental `dialog.start` opens a new conversation after a readiness question or a short result excerpt; it does not restore the original conversation.
+- **Saved result retrieval / Чтение сохранённого ответа:** blank optional task IDs select the announced or latest matching task; reading results does not submit the original task again.
+- **Simpler settings / Упрощённые настройки:** a single allowlisted default-agent selector, grouped advanced controls, connection and agent checks, and maintenance actions.
+- **Optional text backend / Текстовый бэкенд:** experimental GPT-Live subscription delegation to an allowed OpenClaw agent with a bounded wait and durable background tasks.
+- **Safe task handling / Безопасность:** exact duplicate calls within a host user turn are deduplicated; unknown submission or delivery outcomes are not replayed.
+
+### Upgrade / Обновление
+
+Install over the existing plugin without uninstalling. Older YaJarvis cores can remain on [0.2.4](https://github.com/NewFolk/yajarvis-plugin-openclaw/releases/tag/v0.2.4). After a file ZIP update, re-enable the core's proactive-dialogue permission if using `dialog.start`. Install the final ZIP manually over a same-base RC (the core ignores version suffixes). Ordinary catalog users receive the new stable release through the normal update path when their YaJarvis version is compatible.
+
+Start with voice announcements, the default. Proactive dialogue may occasionally time out during its first spoken phrase; the text backend has no deferred tool ticket. These optional features remain experimental. A missed notification is not a reason to run the task again.
+
+- [Руководство пользователя](docs/USER-GUIDE.ru.md) · [English user guide](docs/USER-GUIDE.en.md)
+- [Voice modes / Голосовые режимы](docs/YA-JARVIS-0119.md) · [GPT-Live prompt](docs/GPT-LIVE-PROMPT-ASYNC.md) · [Troubleshooting](docs/VOICE-DIAGNOSTICS.md)
+
+**Verification:** promoted explicitly from [0.3.0-rc.1](https://github.com/NewFolk/yajarvis-plugin-openclaw/releases/tag/v0.3.0-rc.1), whose [CI run](https://github.com/NewFolk/yajarvis-plugin-openclaw/actions/runs/52552748474) completed successfully, including native tests, ARM64/ARMv7 cross-builds, packaged-binary emulation and integrity checks. Stable release CI rebuilds and verifies the same runtime and test sources with the final embedded version.
+
+**Hardware status:** on YaJarvis 0.11.9, the owner confirmed native deferred results in the original GPT-Live dialogue, voice announcements with core completion acknowledgment, and readiness-only proactive dialogue with saved-result retrieval without a second Gateway submission (dev.2–dev.4). Summary + new-dialog opening is covered by automated tests but not yet retested on a speaker; the optional text backend and ARMv7 have no physical validation. Proactive first-phrase synthesis timeouts have been observed. See [test evidence](docs/TESTING.md).
+
 ## 0.3.0-rc.1 — Release candidate (2026-12-29)
 
 **Requires YaJarvis 0.11.9 or later.** This candidate introduces the native deferred-answer workflow, without changing the existing OpenClaw Gateway pairing, task journal or agent sessions. Install over the existing plugin, not by uninstalling it. Older cores can remain on 0.2.4.

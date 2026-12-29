@@ -1,8 +1,13 @@
 # Verification and hardware acceptance
 
+## Stable 0.3.0 (2026-12-29)
+
+- The owner explicitly approved promotion of the published RC after completing its successful build. Stable contains the same runtime, tests, dependencies and build inputs as the accepted RC, apart from version metadata. The final workflow rebuilds both targets and verifies the exact stable artifacts.
+- **Hardware status:** native deferred tool delivery, playback-confirming announcements and readiness-only proactive dialogue with saved-result retrieval were verified on earlier development candidates on 0.11.9. The summary-opening combination and optional text backend await physical acceptance; ARMv7 has emulation, not real-speaker validation. Approval is not evidence that these untested hardware scenarios pass.
+
 ## Release candidate 0.3.0-rc.1 (2026-12-29)
 
-- RC contains the dev.5 runtime and tests, with updated version metadata and bilingual user documentation. GitHub Actions performs native tests, both cross-builds, packaged-binary emulation and integrity checks before publication; results belong to the RC's workflow run.
+- RC contains the dev.5 runtime and tests, with updated version metadata and bilingual user documentation. [GitHub Actions run 52552748474](https://github.com/NewFolk/yajarvis-plugin-openclaw/actions/runs/52552748474) completed successfully; [v0.3.0-rc.1](https://github.com/NewFolk/yajarvis-plugin-openclaw/releases/tag/v0.3.0-rc.1) is published as a non-draft prerelease with ARM64 ZIP, ARMv7 ZIP and SHA256SUMS. Native tests, both cross-builds, packaged-binary emulation and package integrity checks are CI gates.
 - **Hardware status:** original-dialog deferred delivery, notifications with core completion acknowledgment, and readiness-only proactive dialogue with saved-result retrieval were demonstrated on earlier candidates running official 0.11.9. The dev.5 summary-opening combination, text backend and ARMv7 still require physical testing. No claim that every notification is heard or every invocation is routed correctly by the voice model. See detailed historical reports below.
 
 ## Local candidate 0.3.0-dev.5 (2026-12-29)
