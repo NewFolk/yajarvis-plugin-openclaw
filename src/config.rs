@@ -121,7 +121,14 @@ impl Settings {
             backend_wait_ms:m.get("backend_wait_ms").and_then(Value::as_u64).unwrap_or(15000).min(20000),quiet_hours,
             notification, inline_wait_ms: m.get("inline_wait_ms").and_then(Value::as_u64).unwrap_or(2500).min(5000), observe_minutes: m.get("observe_minutes").and_then(Value::as_u64).unwrap_or(60).clamp(1,1440) })
     }
-    pub fn origin(&self) -> String { self.url.as_str().to_owned() }
+    pub fn origin(&self) -> &str { self.url.as_str() }
+    // Changes to the local UI, routing defaults and voice timing only affect
+    // new calls or local delivery. Do not interrupt an authenticated worker.
+    pub fn same_task_context(&self, next: &Self) -> bool {
+        self.url == next.url && self.token == next.token && self.ca_pem == next.ca_pem
+            && self.allowed == next.allowed && self.persistent == next.persistent
+            && self.label == next.label
+    }
     pub fn permits(&self, agent: &str) -> bool { self.allowed.iter().any(|a| a == agent) }
     pub fn session(&self, agent: &str, device_id: &str, run: &str) -> String {
         if self.persistent {

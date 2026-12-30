@@ -24,14 +24,18 @@ impl Ticket {
         Some(Self{token:token.to_owned(),deadline:now+Duration::from_secs(seconds-margin),max_bytes,epoch})
     }
     pub fn expired(&self,now:Instant,epoch:u64)->bool{ self.epoch!=epoch || now>=self.deadline }
+    pub fn deadline(&self)->Instant{self.deadline}
     pub fn params(&self,job:&Job)->Value{
         let status=match job.phase {
             Phase::Done=>job.reply.as_deref().filter(|s|!s.trim().is_empty()).unwrap_or("Задача завершилась, но текст ответа не получен."),
             _=>job.detail.as_str(),
         };
-        let content=format!("OpenClaw, агент {}, задача {}. {}",job.agent,job.id,status);
-        let mut text=String::new();
-        for c in content.chars(){ if text.len()+c.len_utf8()>self.max_bytes {break;} text.push(c); }
+        let mut text=format!("OpenClaw, агент {}, задача {}. {}",job.agent,job.id,status);
+        if job.reply_truncated || text.len()>self.max_bytes {
+            const MARKER:&str="… [сокращено]";
+            text.truncate(text.floor_char_boundary(self.max_bytes-MARKER.len()));
+            text.push_str(MARKER);
+        }
         json!({"ticket":self.token,"result":text})
     }
 }

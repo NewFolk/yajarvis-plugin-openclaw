@@ -13,11 +13,15 @@ if [[ ! -e .git && -d .local/github.git ]]; then
   export GIT_DIR="$PWD/.local/github.git" GIT_WORK_TREE="$PWD"
 fi
 version="$(python3 scripts/version.py check)"
+case "$version" in
+  *-dev.*|*-beta.*) echo 'Local versions cannot be published.' >&2; exit 1 ;;
+esac
 case "$(git remote get-url origin)" in
   https://github.com/NewFolk/yajarvis-plugin-openclaw|https://github.com/NewFolk/yajarvis-plugin-openclaw.git|git@github.com:NewFolk/yajarvis-plugin-openclaw.git) ;;
   *) echo 'Unexpected origin: release only to the project repository.' >&2; exit 1 ;;
 esac
 [[ "$(git branch --show-current)" = main ]] || { echo 'Release only from main.' >&2; exit 1; }
+expected_commit="$(git rev-parse --verify HEAD)"
 [[ -z "$(git status --porcelain)" ]] || { echo 'Commit reviewed changes first; no automatic git add.' >&2; exit 1; }
 # Use a single normal fetch/push and workflow dispatch; no native build here.
 git -c credential.helper= -c 'credential.helper=!gh auth git-credential' fetch origin main --tags
@@ -25,8 +29,9 @@ python3 scripts/release_policy.py "$phase" --approved-rc "$approved_rc"
 if git rev-parse --verify --quiet "refs/tags/v$version" >/dev/null; then
   echo "Tag v$version already exists; never overwrite a release." >&2; exit 1
 fi
-git -c credential.helper= -c 'credential.helper=!gh auth git-credential' push origin main
+[[ "$(git rev-parse --verify HEAD)" = "$expected_commit" ]] || { echo 'HEAD changed during release checks.' >&2; exit 1; }
+git -c credential.helper= -c 'credential.helper=!gh auth git-credential' push origin "$expected_commit:refs/heads/main"
 # gh prints the run link. GitHub handles testing, packaging, publication and
 # notifications. Stop here, even if the run has not yet started.
 gh workflow run ci.yml --repo NewFolk/yajarvis-plugin-openclaw --ref main \
-  -f phase="$phase" -f approved_rc="$approved_rc" -f expected_version="$version"
+  -f phase="$phase" -f approved_rc="$approved_rc" -f expected_version="$version" -f expected_commit="$expected_commit"

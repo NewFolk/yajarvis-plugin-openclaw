@@ -18,9 +18,13 @@ def validate_version(version):
 
 
 def current_version(root=ROOT):
-    cargo = tomllib.loads((root / "Cargo.toml").read_text(encoding="utf-8"))["package"]
-    manifest = json.loads((root / "plugin.json").read_text(encoding="utf-8"))
-    lock = tomllib.loads((root / "Cargo.lock").read_text(encoding="utf-8"))
+    return metadata_version(lambda path: (root / path).read_text(encoding="utf-8"))
+
+
+def metadata_version(read):
+    cargo = tomllib.loads(read("Cargo.toml"))["package"]
+    manifest = json.loads(read("plugin.json"))
+    lock = tomllib.loads(read("Cargo.lock"))
     entries = [p for p in lock["package"] if p["name"] == NAME and "source" not in p]
     if cargo["name"] != NAME or manifest["id"] != "openclaw-async" or len(entries) != 1:
         raise ValueError("Root package / installed plugin identity changed")

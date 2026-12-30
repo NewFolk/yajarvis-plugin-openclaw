@@ -50,6 +50,39 @@ class VersionTests(unittest.TestCase):
             with self.subTest(ver=ver, phase=phase, approved=approved), self.assertRaises(ValueError):
                 release_policy.check_phase(ver, phase, approved)
 
+    def candidate_files(self):
+        names = ("Cargo.toml", "plugin.json", "Cargo.lock")
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            for name in names:
+                shutil.copyfile(ROOT / name, root / name)
+            version.set_version(root, "1.2.3-rc.1")
+            return [(root / name).read_text() for name in names]
+
+    def test_candidate_uses_the_tag_commit_for_all_files(self):
+        commit = "a" * 40
+        with patch.object(release_policy, "git", side_effect=[commit + "\n", *self.candidate_files()]) as git:
+            self.assertEqual(release_policy.approved_commit("v1.2.3-rc.1"), commit)
+            self.assertEqual([call.args for call in git.call_args_list], [
+                ("rev-parse", "--verify", "refs/tags/v1.2.3-rc.1^{commit}"),
+                ("show", f"{commit}:Cargo.toml"), ("show", f"{commit}:plugin.json"),
+                ("show", f"{commit}:Cargo.lock"),
+            ])
+
+    def test_candidate_rejects_relabelled_tag(self):
+        with patch.object(release_policy, "git", side_effect=["a" * 40, *self.candidate_files()]):
+            with self.assertRaisesRegex(ValueError, "tag does not match"):
+                release_policy.approved_commit("v1.2.3-rc.2")
+
+    def test_candidate_rejects_inconsistent_metadata(self):
+        files = self.candidate_files()
+        for index in range(len(files)):
+            changed = files.copy()
+            changed[index] = changed[index].replace("1.2.3-rc.1", "1.2.3-rc.2")
+            with self.subTest(index=index), patch.object(release_policy, "git", side_effect=["a" * 40, *changed]):
+                with self.assertRaisesRegex(ValueError, "Version mismatch"):
+                    release_policy.approved_commit("v1.2.3-rc.1")
+
     def test_promotion_metadata_only_version(self):
         for path in ("Cargo.toml", "Cargo.lock", "plugin.json"):
             raw = (ROOT / path).read_text()

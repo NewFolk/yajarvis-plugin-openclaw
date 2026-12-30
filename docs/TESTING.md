@@ -1,5 +1,20 @@
 # Verification and hardware acceptance
 
+## Local candidate 0.3.1-dev.2 (2026-12-30)
+
+- 43 Rust unit and mock tests, 10 framed subprocess tests and 18 Python tests passed on macOS. The ARM64 ZIP passed the ELF, manifest, embedded version, archive integrity and SHA-256 checks. The existing rustls ring provider deprecation warning remains.
+- Two regressions failed on the previous implementation. A full journal could evict the focused answer. A delayed permission denial could start fallback speech after manual retrieval. Both now pass, alongside the normal fallback path. The notification timer test covers cooldowns, dialogue grace, probe backoff, disabled speech, outstanding tickets and an empty notification queue.
+- A simulated silent WebSocket times out before submitting a queued command. A replacement mock receives one submission even when presented with the same queue snapshot twice. A healthy idle connection responds to a single Ping without an agent request.
+- Release checks cover a mismatched RC tag and inconsistent version fields. Isolated Git and GitHub CLI stand-ins check one dispatch of the selected commit and refusal on local dev, dirty tree, changed HEAD, existing tag or failed push. Local validation also checked the historical v0.3.0-rc.1 promotion against v0.3.0, parsed workflow YAML, checked shell syntax and simulated a SHA mismatch and summary rendering.
+- **Hardware status:** no physical speaker, live Gateway, GitHub Actions, QEMU or ARMv7 run for this candidate. On a speaker, test one read-only request after an idle period, stop the initial dialogue and retrieve the answer once. Confirm a single Gateway submission and no second announcement after retrieval.
+
+## Local candidate 0.3.1-dev.1 (2026-12-30)
+
+- Baseline 0.3.0 passed 38 Rust tests. Three added regressions reproduced the stopped-dialogue inline claim, historical notices after re-enabling delivery, and multiline backend lookups reaching the submission path. All three passed after the fixes.
+- Final local checks passed on macOS with Rust 1.94.0 and the locked dependencies. 39 unit/mock tests, 9 framed subprocess tests and 12 Python release-tool tests passed. The Linux ARM64 ZIP passed manifest, ELF, version and checksum verification. The existing rustls ring provider deprecation warning remains.
+- Mock recovery drops the acknowledgement, reloads the durable journal, and gets the result for the same run through a second WebSocket with zero submissions on that connection. Local configuration tests cover outstanding jobs and deferred tickets, disabling notifications across restart and task cancellation on allowlist changes. These tests do not measure real network latency.
+- **Hardware status:** no physical speaker, live Gateway, QEMU or ARMv7 validation of this candidate. For a speaker check, use one read-only request with the voice dialogue left open, then another stopped during its inline window. Expect at most one separate notification for the second task. Check that changing delivery mode preserves the connection, and enabling notifications does not read a previous private job. Re-enable the proactive-dialogue grant after ZIP installation if needed.
+
 ## Stable 0.3.0 (2026-12-29)
 
 - The owner explicitly approved promotion of the published RC after completing its successful build. Stable contains the same runtime, tests, dependencies and build inputs as the accepted RC, apart from version metadata. The final workflow rebuilds both targets and verifies the exact stable artifacts.

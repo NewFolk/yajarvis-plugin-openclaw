@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.3.1-dev.2 — Local development (2026-12-30)
+
+- Protect the announced result, outstanding tickets, deliveries in progress and unresolved tasks when the 32-entry journal fills. Prefer removing a read or muted result.
+- Suppress fallback speech if the user already fetched the result or another conversation intervened while YaJarvis was deciding whether to start a dialogue.
+- Schedule notifications from journal updates and actual deadlines. Eliminate the 300 ms idle queue check. Probe a WebSocket after 60 seconds with no incoming frames. An unanswered Ping closes that connection before any new submission.
+- Add regression tests, pin the commit selected by the release script, check the exact RC tag and metadata, and summarize CI checks. Superseded checks for the same pull request can be cancelled.
+- **Hardware status:** local ARM64 candidate. No physical speaker or live Gateway validation. First-phrase synthesis and actual playback remain under YaJarvis control.
+
+## 0.3.1-dev.1 — Local development (2026-12-30)
+
+- Preserve the separate notification if a voice dialogue with a continuation closes during the fast-answer window. A text-panel call remains independent. Disabling separate notifications suppresses the backlog and jobs submitted while off, including after restart. Explicit reads and valid in-dialog completions still work.
+- Local changes to speech, timers and default routing no longer reconnect the Gateway, discard valid tickets or cancel queued tasks. Connection, session and agent permission changes keep their existing safeguards.
+- Wake the WebSocket worker on new work. Wake inline and deferred waiters on journal updates, with the original deadlines. Refresh the agent list on reconnect. Keep one submission per task and observe only the original run ID.
+- Treat multiline and agent-prefixed backend result lookups as local reads. Mark shortened deferred replies and mask both device tokens during rotation. Skip redundant credential writes.
+- **Hardware status:** private ARM64 development candidate. No physical speaker acceptance for this build. No change to pairing, required permissions, plugin ID or minimum core version. The core's first-phrase synthesis timeout can still occur.
+
 ## 0.3.0 — Stable (2026-12-29)
 
 **Требуется YaJarvis 0.11.9 или новее / Requires YaJarvis 0.11.9 or later.**

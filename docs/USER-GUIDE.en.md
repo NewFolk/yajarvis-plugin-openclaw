@@ -99,6 +99,12 @@ Two settings work together:
 | Read the beginning | Start a new dialogue | Reads an actual short excerpt; if longer, asks “Continue?”. Then opens a new conversation. |
 | No notification | — | No separate notice; direct in-dialog results and explicit retrieval remain available. |
 
+**Stopping during the fast-answer window.** When the core supplied a voice continuation and reports that the dialogue ended before the answer arrived, the result remains eligible for a separate notification. Results already handed to the core are never automatically repeated.
+
+**Turning notifications off** clears pending separate notices for the current Gateway. Jobs submitted while off also stay silent after re-enabling notifications. Saved results are still available on request. Playback already underway is not interrupted.
+
+Changing the delivery mode, quiet hours or wait windows keeps the Gateway connection open. New time limits apply to future calls. Wait for active jobs to finish before changing the server, credentials, CA certificate, agent allowlist or session settings.
+
 The compatibility speech mode uses legacy `say` without playback confirmation. Proactive dialogue is experimental and needs the core's separate permission to start a voice conversation. It starts a **new** conversation rather than reopening the original one. First-phrase synthesis may time out; retrieve the saved result instead of repeating the task. In shared spaces use readiness-only notifications if the result may contain private information.
 
 Read [voice modes, time limits and the optional text backend](YA-JARVIS-0119.md#english) for more detail.

@@ -6,7 +6,7 @@ from pathlib import Path
 import subprocess
 import tomllib
 
-from version import ROOT, NAME, current_version, release_notes, stable_version
+from version import ROOT, NAME, current_version, metadata_version, release_notes, stable_version
 
 
 def check_phase(version, phase, approved_rc=""):
@@ -39,6 +39,15 @@ def normalize_version(path, contents):
     return obj
 
 
+def approved_commit(tag):
+    # Resolve the tag once. A same-named branch is not a release candidate.
+    commit = git("rev-parse", "--verify", f"refs/tags/{tag}^{{commit}}").strip()
+    actual = metadata_version(lambda path: git("show", f"{commit}:{path}"))
+    if tag != f"v{actual}":
+        raise ValueError("Approved RC tag does not match the candidate's three version fields")
+    return commit
+
+
 def verify_promotion(approved_rc):
     # The previously published RC and final commit must have the same build
     # inputs. Only the version fields and documentation may differ.
@@ -67,7 +76,9 @@ def main():
     if args.phase == "stable":
         if "Hardware status:" not in notes:
             raise ValueError("Stable notes must disclose actual hardware status")
-        verify_promotion(args.approved_rc)
+        commit = approved_commit(args.approved_rc)
+        verify_promotion(commit)
+        print(commit)
 
 
 if __name__ == "__main__":

@@ -7,13 +7,14 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{fs, io, net::{IpAddr, SocketAddr}, path::Path, time::Duration};
-use tokio::{net::{TcpStream, lookup_host}, time::timeout};
+use tokio::{net::{TcpStream, lookup_host}, time::{Instant, timeout}};
 use tokio_tungstenite::{Connector, MaybeTlsStream, WebSocketStream, client_async_tls_with_config,
     tungstenite::{Message, protocol::WebSocketConfig}};
 use url::Host;
 use uuid::Uuid;
 
 const PROTOCOL: u64 = 4;
+const QUIET_LIMIT: Duration = Duration::from_secs(60);
 const SCOPES: [&str; 2] = ["operator.read", "operator.write"];
 type Socket = WebSocketStream<MaybeTlsStream<TcpStream>>;
 pub const DEVICE_TOKEN_FILE: &str = "device-token.json";
@@ -51,7 +52,7 @@ fn read_token(path: &Path, cfg: &Settings, identity: &Identity) -> Option<String
         v.device_id == identity.id && !v.token.is_empty() && !v.token.contains('|')).then_some(v.token)
 }
 fn save_token(path: &Path, cfg: &Settings, identity: &Identity, token: &str) -> Result<(), String> {
-    let v = StoredToken { origin: cfg.origin(), config_digest: hash(cfg.token.as_bytes()),
+    let v = StoredToken { origin: cfg.origin().to_owned(), config_digest: hash(cfg.token.as_bytes()),
         device_id: identity.id.clone(), token: token.to_owned() };
     private_write(path, &serde_json::to_vec(&v).map_err(|_| "Ошибка сериализации токена")?)
         .map_err(|_| "Не удалось сохранить токен устройства".into())
@@ -144,19 +145,52 @@ fn rejection(v: &Value) -> RpcError {
     };
     RpcError::Rejected(safe.to_owned())
 }
-pub struct Gateway { socket: Socket, pub version: String, pub can_list: bool, new_token: Option<String>, auth_secret: String }
+pub struct Gateway {
+    socket: Socket,
+    pub version: String,
+    pub can_list: bool,
+    new_token: Option<String>,
+    auth_secret: String,
+    last_frame: Instant,
+}
 impl Gateway {
+    async fn frame(&mut self) -> Result<Message, RpcError> {
+        let frame=self.socket.next().await.ok_or(RpcError::Transport)?.map_err(|_| RpcError::Transport)?;
+        self.last_frame=Instant::now();
+        match frame {
+            Message::Close(_) => return Err(RpcError::Transport),
+            Message::Ping(_) => self.socket.flush().await.map_err(|_| RpcError::Transport)?,
+            Message::Text(_) | Message::Pong(_) => (),
+            _ => return Err(RpcError::Invalid),
+        }
+        Ok(frame)
+    }
     async fn receive(&mut self) -> Result<Value, RpcError> {
         loop {
-            let frame = self.socket.next().await.ok_or(RpcError::Transport)?.map_err(|_| RpcError::Transport)?;
-            match frame {
-                Message::Text(s) => return serde_json::from_str(&s).map_err(|_| RpcError::Invalid),
-                Message::Ping(_) => self.socket.flush().await.map_err(|_| RpcError::Transport)?,
-                Message::Pong(_) => (),
-                Message::Close(_) => return Err(RpcError::Transport),
-                _ => return Err(RpcError::Invalid)
+            if let Message::Text(s)=self.frame().await? {
+                return serde_json::from_str(&s).map_err(|_| RpcError::Invalid);
             }
         }
+    }
+    fn until_probe(&self) -> Duration {
+        QUIET_LIMIT.saturating_sub(self.last_frame.elapsed())
+    }
+    // Called only between RPCs. Heartbeats/events already prove activity.
+    // A silent socket after a Wi-Fi interruption must not consume a command
+    // just to discover that the connection is dead.
+    pub async fn check_silent_socket(&mut self, wait: Duration) -> Result<(), RpcError> {
+        if !self.until_probe().is_zero() { return Ok(()); }
+        let nonce=Uuid::new_v4().into_bytes();
+        timeout(wait,async {
+            self.socket.send(Message::Ping(nonce.to_vec().into())).await.map_err(|_|RpcError::Transport)?;
+            loop {
+                match self.frame().await? {
+                    Message::Pong(data) if data.as_ref()==nonce => return Ok(()),
+                    Message::Text(s) => {serde_json::from_str::<Value>(&s).map_err(|_|RpcError::Invalid)?;}
+                    _ => (),
+                }
+            }
+        }).await.map_err(|_|RpcError::Transport)?
     }
     pub async fn rpc(&mut self, method: &str, params: Value, wait: Duration) -> Result<Value, RpcError> {
         let id = Uuid::new_v4().to_string();
@@ -175,7 +209,7 @@ impl Gateway {
         }).await.map_err(|_| RpcError::Transport)?
     }
     pub async fn idle(&mut self, wait: Duration) -> Result<(), RpcError> {
-        match timeout(wait, self.receive()).await {
+        match timeout(wait.min(self.until_probe()), self.receive()).await {
             Err(_) | Ok(Ok(_)) => Ok(()),
             Ok(Err(e)) => Err(e),
         }
@@ -213,7 +247,8 @@ impl Gateway {
     async fn handshake(socket: Socket,cfg:&Settings,identity:&Identity,token_path:&Path,stage:&mut &'static str)->Result<Self,String>{
             *stage="connect.challenge";
             crate::diag(stage,"Ожидание challenge от Gateway");
-            let mut gw = Self { socket, version: String::new(), can_list: false, new_token: None, auth_secret: String::new() };
+            let mut gw = Self { socket, version: String::new(), can_list: false, new_token: None,
+                auth_secret: String::new(), last_frame: Instant::now() };
             let challenge = gw.receive().await.map_err(|e| format!("connect.challenge: {}",e.public()))?;
             if challenge["type"] != "event" || challenge["event"] != "connect.challenge" {
                 return Err("Gateway не прислал connect.challenge".into());
@@ -251,23 +286,47 @@ impl Gateway {
                 return Err("Gateway не объявляет agent и agent.wait".into());
             }
             gw.can_list = methods.iter().any(|m| m == "agents.list");
-            if let Some(new_token) = hello["auth"]["deviceToken"].as_str().filter(|s| !s.is_empty()) {
+            if let Some(new_token) = hello["auth"]["deviceToken"].as_str().filter(|s| !s.is_empty() && Some(*s)!=cached.as_deref()) {
                 gw.new_token = Some(new_token.to_owned());
             }
-            gw.version = cap_text(hello["server"]["version"].as_str().unwrap_or("не указана"),64);
+            let version=hello["server"]["version"].as_str().unwrap_or("");
+            if !version.is_empty() && version.len()<=64 && !gw.contains_secret(cfg,version)
+                && version.bytes().all(|c|c.is_ascii_alphanumeric() || matches!(c,b'.'|b'-'|b'+'|b'_')) {
+                gw.version=version.to_owned();
+            } else {
+                gw.version="не указана".into();
+            }
             crate::diag("connect/auth","Gateway подтвердил protocol 4 и scopes");
             Ok(gw)
     }
     // Called only after the supervisor verifies the settings epoch. This prevents
     // an obsolete in-flight handshake from re-creating a reset pairing token.
-    pub fn persist_device_token(&mut self,cfg:&Settings,identity:&Identity,path:&Path)->Result<(),String>{
-        if let Some(token)=self.new_token.take(){save_token(path,cfg,identity,&token)?;self.auth_secret=token;}
+    pub fn persist_device_token(&self,cfg:&Settings,identity:&Identity,path:&Path)->Result<(),String>{
+        if let Some(token)=&self.new_token {save_token(path,cfg,identity,token)?;}
         Ok(())
     }
-    pub fn clean_reply(&self,cfg:&Settings,text:&str)->String{
-        let text=text.replace(&cfg.token,"[redacted]");
-        let text=if self.auth_secret.is_empty(){text}else{text.replace(&self.auth_secret,"[redacted]")};
-        cap_text(&text,8000)
+    // A reconnect may rotate the device token. Both values can be reflected
+    // during the same session, including in otherwise harmless metadata.
+    fn secrets<'a>(&'a self,cfg:&'a Settings)->[&'a str;3]{
+        [cfg.token.as_str(),self.auth_secret.as_str(),self.new_token.as_deref().unwrap_or("")]
+    }
+    pub fn contains_secret(&self,cfg:&Settings,text:&str)->bool{
+        self.secrets(cfg).iter().any(|s|!s.is_empty() && text.contains(*s))
+    }
+    pub fn clean_reply(&self,cfg:&Settings,mut text:String)->(Option<String>,bool){
+        text.retain(|c|!c.is_control() || matches!(c,'\n'|'\t'));
+        let mut secrets=self.secrets(cfg);
+        secrets.sort_unstable_by_key(|s|std::cmp::Reverse(s.len()));
+        for secret in secrets {
+            if !secret.is_empty() && text.contains(secret) {text=text.replace(secret,"[redacted]");}
+        }
+        let truncated=text.chars().nth(8000).is_some();
+        if truncated {text=cap_text(&text,8000);}
+        ((!text.trim().is_empty()).then_some(text),truncated)
+    }
+    #[cfg(test)]
+    pub(crate) fn simulate_idle(&mut self) {
+        self.last_frame=Instant::now()-QUIET_LIMIT;
     }
     #[cfg(test)]
     pub(crate) async fn connect_mock(addr: SocketAddr,cfg:&Settings,id:&Identity,path:&Path)->Result<Self,String>{
@@ -311,6 +370,35 @@ pub fn observe(id: &str, v: &Value) -> Result<Observation, RpcError> {
 mod tests {
     use super::*;
     use ed25519_dalek::{Verifier, Signature};
+    #[tokio::test]
+    async fn rotation_redacts_credentials_and_does_not_rewrite_unchanged_token() {
+        let dir=tempfile::tempdir().unwrap();
+        let identity=Identity::load(&dir.path().join("key")).unwrap();
+        let path=dir.path().join(DEVICE_TOKEN_FILE);
+        let cfg=Settings::parse(json!({"gateway_url":"wss://gateway.home","api_token":"gateway-token"}).as_object().unwrap()).unwrap();
+        save_token(&path,&cfg,&identity,"old-device-token").unwrap();
+        let server=mock::start(mock::Mode::Rotate).await;
+        let gw=Gateway::connect_mock(server.addr,&cfg,&identity,&path).await.unwrap();
+        gw.persist_device_token(&cfg,&identity,&path).unwrap();
+        assert_eq!(gw.version,"не указана");
+        assert_eq!(read_token(&path,&cfg,&identity).as_deref(),Some("mock-device-token"));
+        let (reply,truncated)=gw.clean_reply(&cfg,"gateway-token old-device-token mock-device-token".into());
+        assert_eq!(reply.as_deref(),Some("[redacted] [redacted] [redacted]"));
+        assert!(!truncated);
+        assert_eq!(gw.clean_reply(&cfg,"\u{1} \u{0}".into()),(None,false));
+        let (long,cut)=gw.clean_reply(&cfg,"🙂".repeat(8001));
+        assert!(cut);
+        assert_eq!(long.unwrap().chars().count(),8000);
+        drop(gw);
+        server.task.await.unwrap();
+        let server=mock::start(mock::Mode::Normal).await;
+        let gw=Gateway::connect_mock(server.addr,&cfg,&identity,&path).await.unwrap();
+        assert!(gw.new_token.is_none());
+        assert!(gw.contains_secret(&cfg,"mock-device-token"));
+        drop(gw);
+        server.task.await.unwrap();
+    }
+
     #[test] fn diagnostic_errors_redact_raw_gateway_messages() {
         let e=rejection(&json!({"error":{"details":{"code":"PAIRING_REQUIRED"},"message":"secret-token"}}));
         assert!(e.public().contains("PAIRING_REQUIRED"));
@@ -351,13 +439,17 @@ pub(crate) mod mock {
     use std::sync::{Arc,atomic::{AtomicUsize,Ordering}};
 
     #[derive(Clone, Copy)]
-    pub enum Mode { Normal, RejectAuth, LostAck, SlowAck, BadJson, Empty }
-    pub struct Server { pub addr: SocketAddr, pub submits: Arc<AtomicUsize>, pub task: JoinHandle<()> }
+    pub enum Mode { Normal, RejectAuth, LostAck, SlowAck, BadJson, Empty, Rotate, Silent }
+    pub struct Server {
+        pub addr: SocketAddr, pub submits: Arc<AtomicUsize>,
+        pub pings: Arc<AtomicUsize>, pub task: JoinHandle<()>
+    }
     async fn send(ws:&mut WebSocketStream<TcpStream>,value:Value){
         ws.send(Message::Text(value.to_string().into())).await.unwrap();
     }
-    async fn receive(ws:&mut WebSocketStream<TcpStream>)->Option<Value>{
+    async fn receive(ws:&mut WebSocketStream<TcpStream>,pings:&AtomicUsize)->Option<Value>{
         while let Some(Ok(msg))=ws.next().await {
+            if msg.is_ping(){pings.fetch_add(1,Ordering::SeqCst);}
             if let Message::Text(s)=msg{return Some(serde_json::from_str(&s).unwrap());}
         }
         None
@@ -367,11 +459,13 @@ pub(crate) mod mock {
         let addr=listener.local_addr().unwrap();
         let submits=Arc::new(AtomicUsize::new(0));
         let count=submits.clone();
+        let pings=Arc::new(AtomicUsize::new(0));
+        let probe_count=pings.clone();
         let task=tokio::spawn(async move{
             let (stream,_)=listener.accept().await.unwrap();
             let mut ws=accept_async(stream).await.unwrap();
             send(&mut ws,json!({"type":"event","event":"connect.challenge","payload":{"nonce":"test-nonce","ts":now_ms()}})).await;
-            let request=receive(&mut ws).await.unwrap();
+            let request=receive(&mut ws,&probe_count).await.unwrap();
             assert_eq!(request["method"],"connect");
             assert_eq!(request["params"]["minProtocol"],4);
             assert_eq!(request["params"]["role"],"operator");
@@ -380,9 +474,11 @@ pub(crate) mod mock {
                 send(&mut ws,json!({"type":"res","id":request["id"],"ok":false,"error":{"code":"INVALID_REQUEST","details":{"code":"AUTH_TOKEN_MISMATCH"},"message":"secret token should never be exposed"}})).await;
                 return;
             }
-            send(&mut ws,json!({"type":"res","id":request["id"],"ok":true,"payload":{"type":"hello-ok","protocol":4,"auth":{"role":"operator","scopes":SCOPES,"deviceToken":"mock-device-token"},"server":{"version":"2026.11.12"},"features":{"methods":["agent","agent.wait","agents.list"],"events":[]}}})).await;
+            let version=if matches!(mode,Mode::Rotate){"old-device-token"}else{"2026.11.12"};
+            send(&mut ws,json!({"type":"res","id":request["id"],"ok":true,"payload":{"type":"hello-ok","protocol":4,"auth":{"role":"operator","scopes":SCOPES,"deviceToken":"mock-device-token"},"server":{"version":version},"features":{"methods":["agent","agent.wait","agents.list"],"events":[]}}})).await;
+            if matches!(mode,Mode::Silent) {std::future::pending::<()>().await;}
             let mut waited=0;
-            while let Some(req)=receive(&mut ws).await {
+            while let Some(req)=receive(&mut ws,&probe_count).await {
                 let id=&req["id"];let p=&req["params"];
                 match req["method"].as_str().unwrap(){
                     "agent"=>{
@@ -406,6 +502,6 @@ pub(crate) mod mock {
                 }
             }
         });
-        Server{addr,submits,task}
+        Server{addr,submits,pings,task}
     }
 }

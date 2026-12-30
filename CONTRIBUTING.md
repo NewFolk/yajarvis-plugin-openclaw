@@ -20,6 +20,8 @@ Use `python3 scripts/version.py next-dev` (or `set X.Y.Z-dev.N` for an intention
 
 GitHub Actions handles all tests, both architectures, QEMU, verified ZIPs, immutable tag and prerelease publication. Ordinary pushes do not launch duplicate builds. Dev/legacy beta versions cannot be published by the workflow. Public RCs do not appear as Latest in the community catalog. Install an RC manually over the existing plugin, without uninstalling.
 
+The release script pushes the reviewed commit and passes its SHA to Actions. If the branch moves to another commit before dispatch resolves, the release check stops even if both commits have the same version. Review the new branch state before another dispatch.
+
 ### 3. Stable — only after maintainer accepts an exact RC
 
 1. Record the approved RC tag, e.g. `v0.2.5-rc.1`. Run `python3 scripts/version.py promote --stable-confirmed` from that RC version.
@@ -28,12 +30,15 @@ GitHub Actions handles all tests, both architectures, QEMU, verified ZIPs, immut
 
 Do not treat mock/QEMU results as hardware acceptance. If code changes after RC, return to dev, publish a new RC and obtain new approval. No stable publication without explicit acceptance. The historical 0.2.4 architecture-only exception predates this policy.
 
+Promotion resolves the exact tag in `refs/tags/`, checks the RC version in all three metadata files and compares its commit across the build and publish jobs. Both jobs check that the RC is still a published prerelease.
+
 ## CI and efficient troubleshooting
 
 - The workflow is the only publisher. All release validation runs there; do not build the same release locally first, duplicate push/dispatch builds, run `gh run watch` or poll logs periodically.
 - Return the run URL immediately after dispatch. GitHub provides run outcome and release status; maintainers can enable Actions notifications in GitHub settings. If it succeeds, no assistant follow-up is necessary.
 - If a run fails, ask the assistant to investigate with its URL/ID. Use one status check (`gh run view RUN_ID --json status,conclusion,jobs`) and then only failed-step logs (`gh run view RUN_ID --log-failed`). Fix and repeat the approved stage; never rewrite a published tag/reuse a released version. If the run failed after tag creation, verify the existing tag/artifact before recovery.
 - Ordinary public pull requests changing build inputs run verification only; documentation-only PRs do not run the expensive build. `verify` can be manually dispatched without publishing when changing CI itself.
+- New commits to the same pull request cancel its superseded checks. The Actions summary reports each verification stage, including failed and skipped checks. A successful build alone does not confirm publication.
 
 ## Invariants
 

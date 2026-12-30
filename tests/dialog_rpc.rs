@@ -162,6 +162,66 @@ fn new_dialog_permission_refusal_falls_back_to_announce_not_say(){
 }
 
 #[test]
+fn reading_result_while_start_is_pending_cancels_fallback_speech() {
+    let dir=tempfile::tempdir().unwrap();
+    recovered_job(dir.path());
+    let mut host=Host::start(dir.path());
+    host.send(json!({"id":10001,"method":"init","params":{"api":2,"info":{"dialog_prompt":true},"settings":{
+        "gateway_url":"wss://localhost","api_token":"mock-token","notification":"summary","notification_delivery":"dialog"
+    }}}));
+    let deadline=Instant::now()+Duration::from_secs(15);
+    assert_eq!(host.recv(deadline)["result"]["api"],2);
+    let active=host.recv(deadline);
+    assert_eq!(active["method"],"dialog.active");
+    host.send(json!({"id":active["id"],"result":false}));
+    let start=host.recv(deadline);
+    assert_eq!(start["method"],"dialog.start");
+    host.send(json!({"id":10002,"method":"tool","params":{"name":"openclaw_result","arguments":{}}}));
+    assert_eq!(host.recv(deadline)["result"]["result"],"private test answer");
+    host.send(json!({"id":start["id"],"result":{"ok":false,"reason":"permission_denied"}}));
+    assert!(matches!(host.frames.recv_timeout(Duration::from_millis(800)),Err(mpsc::RecvTimeoutError::Timeout)),
+        "a manual result read must suppress the second voice path");
+    host.send(json!({"id":10003,"method":"panel.action","params":{"action":"task-status"}}));
+    assert_eq!(host.recv(deadline)["id"],10003);
+}
+
+#[test]
+fn backend_reads_multiline_result_commands_without_a_gateway() {
+    let dir = tempfile::tempdir().unwrap();
+    recovered_job(dir.path());
+    let mut host = Host::start(dir.path());
+    host.send(json!({"id":10001,"method":"init","params":{"api":2,"settings":{
+        "gateway_url":"wss://localhost","api_token":"mock-token","notification":"off"
+    }}}));
+    let deadline=Instant::now()+Duration::from_secs(10);
+    assert_eq!(host.recv(deadline)["result"]["api"],2);
+    for (n,content) in ["openclaw_result\nmain","openclaw_result\tmain",
+            "agent:main\nopenclaw_result","agent:main\nopenclaw_result 11111111-1111-4111-8111-111111111111"].iter().enumerate(){
+        host.send(json!({"id":10100+n,"method":"llm.chat","params":{"messages":[{"role":"user","content":content}]}}));
+        let frame=host.recv(deadline);
+        assert_eq!(frame["result"],"private test answer","{frame}");
+    }
+}
+
+#[test]
+fn enabling_announcements_does_not_read_old_private_results() {
+    let dir=tempfile::tempdir().unwrap();
+    recovered_job(dir.path());
+    let mut host=Host::start(dir.path());
+    let mut settings=json!({"gateway_url":"wss://localhost","api_token":"mock-token","notification":"off"});
+    host.send(json!({"id":10001,"method":"init","params":{"api":2,"info":{"dialog_prompt":true},"settings":settings}}));
+    let deadline=Instant::now()+Duration::from_secs(10);
+    assert_eq!(host.recv(deadline)["result"]["api"],2);
+    settings["notification"]=json!("summary");
+    host.send(json!({"id":10002,"method":"configure","params":settings}));
+    assert_eq!(host.recv(deadline)["id"],10002);
+    assert!(matches!(host.frames.recv_timeout(Duration::from_secs(3)),Err(mpsc::RecvTimeoutError::Timeout)),
+        "historical private answers should not even cause a dialogue probe");
+    host.send(json!({"id":10003,"method":"tool","params":{"name":"openclaw_result","arguments":{}}}));
+    assert_eq!(host.recv(deadline)["result"]["result"],"private test answer");
+}
+
+#[test]
 fn backend_result_and_default_agent_select_use_framed_api_without_new_task(){
     let dir=tempfile::tempdir().unwrap();recovered_job(dir.path());
     let mut host=Host::start(dir.path());

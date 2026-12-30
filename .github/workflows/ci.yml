@@ -27,6 +27,10 @@ on:
         description: 'Required for publication: exact committed package version'
         type: string
         default: ''
+      expected_commit:
+        description: 'Filled by scripts/release.sh with the reviewed commit SHA'
+        type: string
+        default: ''
 
 # PRs never publish. Only deliberate RC/stable dispatch can create a release.
 permissions:
@@ -36,50 +40,70 @@ jobs:
   test-build:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    concurrency:
+      group: check-${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     outputs:
       version: ${{ steps.version.outputs.version }}
+      approved_commit: ${{ steps.version.outputs.approved_commit }}
     env:
       PHASE: ${{ inputs.phase || 'verify' }}
       APPROVED_RC: ${{ inputs.approved_rc }}
       EXPECTED_VERSION: ${{ inputs.expected_version }}
+      EXPECTED_COMMIT: ${{ inputs.expected_commit }}
       DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
     steps:
       - uses: actions/checkout@v4
+        id: source
         with:
           persist-credentials: false
           fetch-depth: 0
       - name: Validate phase, version, notes and packaging tools
         id: version
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: |
           version="$(python3 scripts/version.py check)"
           if [[ "$PHASE" != verify ]]; then
             test "$GITHUB_REF" = "refs/heads/$DEFAULT_BRANCH"
             test "$version" = "$EXPECTED_VERSION"
+            if [[ -n "$EXPECTED_COMMIT" && "$EXPECTED_COMMIT" != "$GITHUB_SHA" ]]; then
+              echo "::error::The branch moved after release dispatch. Check the reviewed commit."
+              exit 1
+            fi
           fi
-          python3 scripts/release_policy.py "$PHASE" --approved-rc "$APPROVED_RC"
-          if [[ "$PHASE" = stable ]]; then
-            test "$(gh release view "$APPROVED_RC" --repo "$GITHUB_REPOSITORY" --json isDraft,isPrerelease --jq '.isPrerelease and (.isDraft | not)')" = true
-          fi
+          commit="$(python3 scripts/release_policy.py "$PHASE" --approved-rc "$APPROVED_RC")"
+          echo "approved_commit=$commit" >> "$GITHUB_OUTPUT"
           echo "version=$version" >> "$GITHUB_OUTPUT"
+          for script in scripts/*.sh; do bash -n "$script"; done
           python3 -m unittest discover -s tests -p 'test_*.py'
+      - name: Verify published RC
+        id: candidate
+        if: inputs.phase == 'stable'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$(gh release view "$APPROVED_RC" --repo "$GITHUB_REPOSITORY" --json isDraft,isPrerelease --jq '.isPrerelease and (.isDraft | not)')" = true
       - name: Install pinned Rust toolchain
+        id: rust
         run: |
           rustup toolchain install 1.94.0 --profile minimal --target aarch64-unknown-linux-musl --target armv7-unknown-linux-musleabihf
           rustup override set 1.94.0
       - name: Unit, WebSocket mock and native host RPC tests
+        id: tests
         run: cargo test --locked
       - uses: mlugg/setup-zig@v2
+        id: zig
         with:
           version: 0.15.2
       - name: Install pinned cross-build tool
+        id: zigbuild
         run: cargo install cargo-zigbuild --version 0.25.1 --locked
       - name: Build Linux ARM64 and ARMv7 hard-float plugins
+        id: build
         run: |
           cargo zigbuild --locked --release --target aarch64-unknown-linux-musl
           cargo zigbuild --locked --release --target armv7-unknown-linux-musleabihf
       - name: Package and verify version, ELF, ZIP and checksum
+        id: package
         env:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
@@ -88,10 +112,12 @@ jobs:
           python3 scripts/package.py --verify-release "dist/$VERSION"
           (cd "dist/$VERSION" && sha256sum -c SHA256SUMS && unzip -t jarvis-plugin-arm64.zip && unzip -t jarvis-plugin-armv7.zip)
       - name: Install QEMU user-mode emulators
+        id: qemu
         run: |
           sudo apt-get update -q
           sudo apt-get install -y --no-install-recommends qemu-user
       - name: Run framed RPC tests against both packaged executables
+        id: emulation
         env:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
@@ -104,6 +130,7 @@ jobs:
             rm -r "$dir"
           done
       - uses: actions/upload-artifact@v4
+        id: artifacts
         with:
           name: openclaw-${{ steps.version.outputs.version }}
           path: |
@@ -111,6 +138,27 @@ jobs:
             dist/${{ steps.version.outputs.version }}/jarvis-plugin-armv7.zip
             dist/${{ steps.version.outputs.version }}/SHA256SUMS
           if-no-files-found: error
+      - name: Summarize checks
+        if: ${{ !cancelled() }}
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          {
+            printf '### %s · %s · %.12s\n\n' "$PHASE" "${VERSION:-unverified}" "$GITHUB_SHA"
+            echo '| Check | Outcome |'
+            echo '| --- | --- |'
+            echo '| Checkout | ${{ steps.source.outcome }} |'
+            echo '| Release policy and packaging tests | ${{ steps.version.outcome }} |'
+            echo '| Published RC (stable only) | ${{ steps.candidate.outcome }} |'
+            echo '| Rust toolchain | ${{ steps.rust.outcome }} |'
+            echo '| Rust, WebSocket and host RPC | ${{ steps.tests.outcome }} |'
+            echo '| Zig / cargo-zigbuild | ${{ steps.zig.outcome }} / ${{ steps.zigbuild.outcome }} |'
+            echo '| ARM64 and ARMv7 builds | ${{ steps.build.outcome }} |'
+            echo '| ZIP, ELF and checksums | ${{ steps.package.outcome }} |'
+            echo '| QEMU installation | ${{ steps.qemu.outcome }} |'
+            echo '| Packaged RPC under QEMU | ${{ steps.emulation.outcome }} |'
+            echo '| Upload artifacts | ${{ steps.artifacts.outcome }} |'
+          } >> "$GITHUB_STEP_SUMMARY"
 
   publish:
     if: github.event_name == 'workflow_dispatch' && (inputs.phase == 'rc' || inputs.phase == 'stable')
@@ -127,6 +175,7 @@ jobs:
       DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
       PHASE: ${{ inputs.phase }}
       APPROVED_RC: ${{ inputs.approved_rc }}
+      APPROVED_COMMIT: ${{ needs.test-build.outputs.approved_commit }}
       EXPECTED_VERSION: ${{ inputs.expected_version }}
     steps:
       - uses: actions/checkout@v4
@@ -139,7 +188,8 @@ jobs:
           test "$GITHUB_REF" = "refs/heads/$DEFAULT_BRANCH"
           test "$(python3 scripts/version.py check)" = "$VERSION"
           test "$VERSION" = "$EXPECTED_VERSION"
-          python3 scripts/release_policy.py "$PHASE" --approved-rc "$APPROVED_RC"
+          commit="$(python3 scripts/release_policy.py "$PHASE" --approved-rc "$APPROVED_RC")"
+          test "$commit" = "$APPROVED_COMMIT"
           python3 scripts/version.py notes > release-notes.md
       - uses: actions/download-artifact@v4
         with:
@@ -156,6 +206,10 @@ jobs:
         run: |
           set -euo pipefail
           tag="v$VERSION"
+          if [[ "$PHASE" = stable ]]; then
+            test -n "$APPROVED_COMMIT"
+            test "$(gh release view "$APPROVED_RC" --repo "$GITHUB_REPOSITORY" --json isDraft,isPrerelease --jq '.isPrerelease and (.isDraft | not)')" = true
+          fi
           # Fail closed on existing tags or network errors; never move a released tag.
           status=0
           git ls-remote --exit-code origin "refs/tags/$tag" || status=$?

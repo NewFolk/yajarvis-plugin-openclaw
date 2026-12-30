@@ -1,6 +1,7 @@
 use serde::{Deserialize, Serialize};
 use std::{fs, io::{self, Write}, os::unix::fs::OpenOptionsExt, path::{Path, PathBuf}, time::{SystemTime, UNIX_EPOCH}};
 use uuid::Uuid;
+use tokio::sync::watch;
 
 pub fn now_ms() -> u64 { SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_millis() as u64 }
 pub fn private_write(path: &Path, data: &[u8]) -> io::Result<()> {
@@ -43,6 +44,10 @@ pub struct Job {
     pub reply_truncated: bool,
     pub detail: String,
     pub notice_attempted: bool,
+    // An opt-out survives a restart and later changes to the notification mode.
+    // It does not consume a ticket for a reply inside the original conversation.
+    #[serde(default)]
+    pub notice_suppressed: bool,
     #[serde(default)]
     pub unknown_acknowledged: bool,
     // Messages are RAM-only. A restart cannot submit an unacknowledged queue item.
@@ -50,8 +55,20 @@ pub struct Job {
     pub message: Option<String>,
 }
 #[derive(Clone)]
-pub struct Journal { path: PathBuf, pub jobs: Vec<Job> }
+pub struct Journal { path: PathBuf, pub jobs: Vec<Job>, changes: watch::Sender<()> }
 impl Journal {
+    pub fn subscribe(&self) -> watch::Receiver<()> { self.changes.subscribe() }
+    pub fn signal(&self) { self.changes.send_replace(()); }
+    pub fn suppress_notices(&mut self, origin: &str) -> Result<(), String> {
+        if self.jobs.iter().any(|j| j.origin == origin && !j.notice_suppressed) {
+            self.change(|jobs| {
+                for j in jobs.iter_mut().filter(|j| j.origin == origin) {
+                    j.notice_suppressed = true;
+                }
+            })?;
+        }
+        Ok(())
+    }
     pub fn open(path: PathBuf) -> Result<Self, String> {
         let mut jobs: Vec<Job> = match fs::read(&path) {
             Ok(raw) => serde_json::from_slice(&raw).map_err(|_| "Журнал задач повреждён; не запускаю задания")?,
@@ -66,7 +83,7 @@ impl Journal {
                 j.notice_attempted = true;
             }
         }
-        let journal = Self { path, jobs };
+        let journal = Self { path, jobs, changes: watch::channel(()).0 };
         journal.persist(&journal.jobs)?;
         Ok(journal)
     }
@@ -80,6 +97,7 @@ impl Journal {
         let value = f(&mut draft);
         self.persist(&draft)?;
         self.jobs = draft;
+        self.signal();
         Ok(value)
     }
     pub fn find_mut<'a>(jobs: &'a mut [Job], id: &str) -> Option<&'a mut Job> {
