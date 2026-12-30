@@ -36,3 +36,11 @@
 [Архитектура](docs/ARCHITECTURE.md) · [Безопасность](SECURITY.md) · [Разработка](CONTRIBUTING.md) · [Сборка](docs/BUILDING.md)
 
 Независимый плагин сообщества · [MIT License](LICENSE)
+
+## Android Stations
+
+Yandex Station 1 running Android needs its own package, `jarvis-plugin-android-arm64.zip`: the Linux build does not run there. It is built from a ready `jarvis-plugin-arm64.zip` with Android NDK r25 or newer:
+
+```sh
+sh scripts/android.sh path/to/jarvis-plugin-arm64.zip
+```
