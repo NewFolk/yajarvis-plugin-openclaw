@@ -1,5 +1,11 @@
 # Verification and hardware acceptance
 
+## Release candidate 0.3.1-rc.1 (2026-12-30)
+
+- Contains the runtime fixes and regression tests from dev.1/dev.2, plus Android packaging from [PR #1](https://github.com/NewFolk/yajarvis-plugin-openclaw/pull/1) by @Xandir150. The runtime has not changed since dev.2. The Android package uses the same sources and version as the Linux packages.
+- Local preflight: all 19 Python tests passed, including rejection of a Linux loader, non-PIE Android executable, missing dynamic dependencies, unexpected runtime library search paths and mismatched versions. Workflow YAML and shell syntax checked locally. Full Rust tests, Linux packaged RPC/QEMU and Android cross-build are CI gates.
+- **Hardware status:** Android is experimental and needs the Android core port from [YaJarvis #138](https://github.com/newfpv/YaJarvis/pull/138) with the 0.11.9 plugin API. The PR author reports a successful earlier NDK r25 build on macOS, with no physical plugin test. For this RC we need Station 1 feedback on installation, connection/pairing, a read-only voice request, an asynchronous result after dialogue end, saved-result retrieval without another submission, and settings/pairing persistence on plugin restart. No Android execution or real-speaker acceptance is claimed here.
+
 ## Local candidate 0.3.1-dev.2 (2026-12-30)
 
 - 43 Rust unit and mock tests, 10 framed subprocess tests and 18 Python tests passed on macOS. The ARM64 ZIP passed the ELF, manifest, embedded version, archive integrity and SHA-256 checks. The existing rustls ring provider deprecation warning remains.

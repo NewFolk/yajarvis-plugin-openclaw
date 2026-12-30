@@ -1,42 +1,38 @@
 #!/bin/sh
-# Package for Android Stations (Yandex Station 1): dist/jarvis-plugin-android-arm64.zip.
-# Takes a ready jarvis-plugin-arm64.zip and replaces the program in it with an
-# Android (bionic) build; everything else in the package stays the same.
-#
-#   sh scripts/android.sh path/to/jarvis-plugin-arm64.zip
-#
-# Needs Android NDK r25 or newer (ANDROID_NDK_HOME).
+# Build the Android Station (aarch64, API 23) from the current sources.
+# Needs the Android NDK r25+ and the aarch64-linux-android Rust target.
 set -eu
-src=${1:?usage: sh scripts/android.sh jarvis-plugin-arm64.zip}
-src=$(cd "$(dirname "$src")" && pwd)/$(basename "$src")
 cd "$(dirname "$0")/.."
+if [ "$#" -ne 0 ]; then
+    echo "Usage: ANDROID_NDK_HOME=/path/to/ndk sh scripts/android.sh" >&2
+    exit 2
+fi
+python3 scripts/version.py check
 ndk=${ANDROID_NDK_HOME:-${ANDROID_NDK_LATEST_HOME:?Android NDK r25+ is required: set ANDROID_NDK_HOME}}
-bin=$(echo "$ndk"/toolchains/llvm/prebuilt/*/bin)
+ndk=$(cd "$ndk" && pwd)
+set -- "$ndk"/toolchains/llvm/prebuilt/*/bin
+if [ "$#" -ne 1 ] || [ ! -x "$1/aarch64-linux-android23-clang" ]; then
+    echo "Android API 23 compiler not found in $ndk" >&2
+    exit 1
+fi
+bin=$1
 export ANDROID_NDK_HOME="$ndk" ANDROID_NDK_ROOT="$ndk" ANDROID_PLATFORM=android-23
 export CC_aarch64_linux_android="$bin/aarch64-linux-android23-clang"
 export CXX_aarch64_linux_android="$bin/aarch64-linux-android23-clang++"
 export AR_aarch64_linux_android="$bin/llvm-ar"
-export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$bin/aarch64-linux-android23-clang"
-rustup target list --installed | grep -qx aarch64-linux-android || rustup target add aarch64-linux-android
+export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$CC_aarch64_linux_android"
 cargo build --locked --release --target aarch64-linux-android
-mkdir -p dist
-python3 - "$src" dist/jarvis-plugin-android-arm64.zip <<'PY'
-import json, sys, zipfile
-programs = {"plugin": "target/aarch64-linux-android/release/plugin"}
-src, out = sys.argv[1:]
-with zipfile.ZipFile(src) as old, zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as new:
-    missing = set(programs) - set(old.namelist())
-    if missing:
-        sys.exit("not in the source package: %s" % ", ".join(sorted(missing)))
-    for item in old.infolist():
-        data = old.read(item)
-        if item.filename == "plugin.json":
-            manifest = json.loads(data)
-            manifest["arch"] = "android-arm64"
-            data = json.dumps(manifest, ensure_ascii=False, indent=2).encode()
-        elif item.filename in programs:
-            with open(programs[item.filename], "rb") as program:
-                data = program.read()
-        new.writestr(item, data)
-PY
-echo dist/jarvis-plugin-android-arm64.zip
+binary="${CARGO_TARGET_DIR:-target}/aarch64-linux-android/release/plugin"
+# Android has a dynamic loader. Accept only the standard API 23 system
+# libraries used by Rust and its dependencies; never require a bundled .so.
+dynamic=$("$bin/llvm-readelf" --dynamic "$binary")
+printf '%s\n' "$dynamic"
+printf '%s\n' "$dynamic" | python3 -c '
+import re, sys
+output = sys.stdin.read()
+needed = set(re.findall(r"\(NEEDED\).*?\[([^]]+)\]", output))
+allowed = {"libc.so", "libm.so", "libdl.so", "liblog.so", "libandroid.so"}
+if "libc.so" not in needed or needed - allowed:
+    sys.exit("Unexpected Android dependencies: " + ", ".join(sorted(needed)))
+'
+python3 scripts/package.py --arch android-arm64 --binary "$binary"

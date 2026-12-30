@@ -19,7 +19,7 @@
 | Компонент | Требования |
 |---|---|
 | YaJarvis | **0.11.9+** для этой версии плагина. Для более старого ядра используйте [0.2.4](https://github.com/NewFolk/yajarvis-plugin-openclaw/releases/tag/v0.2.4). |
-| Колонка | Linux ARM64/aarch64 или ARMv7 hard-float, совместимая с YaJarvis. ARM64 проверен на колонке; ARMv7 — цель сборки и эмуляционных тестов, без аппаратной проверки. |
+| Колонка | Linux ARM64/aarch64 или ARMv7 hard-float, совместимая с YaJarvis. ARM64 проверен на колонке; ARMv7 — цель сборки и эмуляционных тестов, без аппаратной проверки. Экспериментальная цель Android ARM64 (API 23) предназначена для Станции 1 с совместимым Android-портом ядра из [YaJarvis #138](https://github.com/newfpv/YaJarvis/pull/138). |
 | OpenClaw Gateway | Проверенный вариант: 2026.11.12, WebSocket protocol 4. Другие версии могут работать, но не заявлены как проверенные. |
 | Голос | GPT-Live с вызовом инструментов; отдельный текстовый бэкенд доступен для GPT-Live по подписке (экспериментально). |
 
@@ -31,8 +31,11 @@
 
 | Архитектура | Файл |
 |---|---|
-| ARM64 / aarch64 | `jarvis-plugin-arm64.zip` |
-| ARMv7 hard-float | `jarvis-plugin-armv7.zip` |
+| Linux ARM64 / aarch64 | `jarvis-plugin-arm64.zip` |
+| Linux ARMv7 hard-float | `jarvis-plugin-armv7.zip` |
+| Android ARM64 (Станция 1, экспериментально) | `jarvis-plugin-android-arm64.zip` |
+
+Для Android нужен Android-вариант YaJarvis с поддержкой API плагинов версии 0.11.9 и архитектуры `android-arm64`. Для проверки RC скачайте Android-архив вручную со страницы prerelease. Обычный Linux ARM64 ZIP для Android не подходит.
 
 Сверьте SHA256 с `SHA256SUMS`. Установите ZIP через веб-панель. Не скачивайте Source code, это не установочный архив.
 

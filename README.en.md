@@ -23,6 +23,8 @@ Delegate tasks to [OpenClaw](https://github.com/openclaw/openclaw) agents direct
 
 Start with **Voice announcement**. Proactive dialogue and the text backend are additional experimental features. Update over the existing installation; do not uninstall the plugin.
 
+**Station 1 (Android)** — experimental `jarvis-plugin-android-arm64.zip` in RC releases for the Android core port from [YaJarvis #138](https://github.com/newfpv/YaJarvis/pull/138). Hardware testing is pending.
+
 ## Documentation
 
 | Guide | Contents |

@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.3.1-rc.1 — Release candidate (2026-12-30)
+
+**Requires YaJarvis 0.11.9+ / Требуется YaJarvis 0.11.9+.**
+
+### Improvements / Улучшения
+
+- Experimental Android ARM64 (API 23) package for Station 1, contributed by [@Xandir150](https://github.com/Xandir150) in our first community [PR #1](https://github.com/NewFolk/yajarvis-plugin-openclaw/pull/1). Requires the compatible Android core port ([YaJarvis #138](https://github.com/newfpv/YaJarvis/pull/138)). CI builds and verifies the Android ZIP alongside the two Linux ZIPs from the same commit, with the same plugin ID and version.
+- More reliable delayed replies. Protect recently announced answers against journal eviction, suppress fallback speech after manual retrieval or an intervening dialogue, and preserve unresolved jobs.
+- Better responsiveness and network recovery. Wake waiters and workers on actual changes, avoid idle notification polling, check a silent WebSocket before submitting a fresh task and refresh agents after reconnection.
+- Preserve tasks, pairing and connections across local notification changes. Disable notifications without replaying older private results when re-enabled. Fix multiline result retrieval and improve token redaction.
+- Stronger release checks and automated regression tests. Linux packaged RPC tests under QEMU remain part of CI; Android has separate PIE, interpreter, dependency, manifest and checksum validation.
+
+**Hardware status:** RC awaiting physical validation. Earlier ARM64 candidates were tested on the owner's Station Midi. ARMv7 has prior emulation coverage. The Android contribution was checked by its author at build time; this combined Android candidate has not been run on a speaker. Stable promotion awaits feedback from the Android tester.
+
+Спасибо @Xandir150 за первый вклад в проект! Please test the Android ZIP manually on a compatible Station 1 and report the core version and connection, voice result delivery and update/restart behavior in PR #1.
+
 ## 0.3.1-dev.2 — Local development (2026-12-30)
 
 - Protect the announced result, outstanding tickets, deliveries in progress and unresolved tasks when the 32-entry journal fills. Prefer removing a read or muted result.

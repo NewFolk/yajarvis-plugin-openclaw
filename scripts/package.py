@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Package and verify static Linux ARM64/ARMv7 YaJarvis plugins."""
+"""Package and verify Linux and Android YaJarvis plugins."""
 import argparse
 import hashlib
 import json
@@ -12,7 +12,8 @@ from version import current_version
 ROOT = Path(__file__).resolve().parents[1]
 MAX_UNPACKED = 48 * 1024 * 1024
 MAX_ZIP = 24 * 1024 * 1024
-ARCHES = ("arm64", "armv7")
+LINUX_ARCHES = ("arm64", "armv7")
+ARCHES = (*LINUX_ARCHES, "android-arm64")
 
 
 def asset_name(arch):
@@ -35,13 +36,16 @@ def manifest_for(root, arch):
 
 def verify_elf(data: bytes, arch="arm64"):
     asset_name(arch)
-    is64 = arch == "arm64"
+    android = arch == "android-arm64"
+    is64 = arch != "armv7"
     elf_class, header_size, machine = (2, 64, 183) if is64 else (1, 52, 40)
     if len(data) < header_size or data[:6] != b"\x7fELF" + bytes((elf_class, 1)):
         raise ValueError(f"Expected little-endian ELF{64 if is64 else 32} ({arch})")
     e_type, e_machine = struct.unpack_from("<HH", data, 16)
     if e_machine != machine or e_type not in (2, 3):
         raise ValueError(f"Expected executable {arch} ELF")
+    if android and e_type != 3:
+        raise ValueError("Android requires a PIE executable")
     if not is64:
         flags = struct.unpack_from("<I", data, 36)[0]
         # ARM EABI5 with hard-float calling convention (musleabihf).
@@ -51,11 +55,19 @@ def verify_elf(data: bytes, arch="arm64"):
     entsize, count = struct.unpack_from("<HH", data, 54 if is64 else 42)
     if not count or entsize < (56 if is64 else 32) or phoff < header_size or phoff + entsize * count > len(data):
         raise ValueError("Invalid ELF program header table")
+    interpreter = None
+    needed = 0
     for i in range(count):
         off = phoff + i * entsize
         p_type = struct.unpack_from("<I", data, off)[0]
         if p_type == 3:
-            raise ValueError("PT_INTERP present: requires a dynamic loader")
+            if not android:
+                raise ValueError("PT_INTERP present: requires a dynamic loader")
+            file_off = struct.unpack_from("<Q", data, off + 8)[0]
+            size = struct.unpack_from("<Q", data, off + 32)[0]
+            if interpreter is not None or file_off + size > len(data):
+                raise ValueError("Invalid Android ELF interpreter")
+            interpreter = data[file_off:file_off + size]
         if p_type == 2:
             fmt = "<Q" if is64 else "<I"
             file_off = struct.unpack_from(fmt, data, off + (8 if is64 else 4))[0]
@@ -66,7 +78,13 @@ def verify_elf(data: bytes, arch="arm64"):
             for j in range(file_off, file_off + size, entry_size):
                 tag = struct.unpack_from("<q" if is64 else "<i", data, j)[0]
                 if tag == 1:
-                    raise ValueError("DT_NEEDED found: not self-contained")
+                    if not android:
+                        raise ValueError("DT_NEEDED found: not self-contained")
+                    needed += 1
+                if android and tag in (15, 29):  # DT_RPATH, DT_RUNPATH
+                    raise ValueError("Unexpected Android library search path")
+    if android and (interpreter != b"/system/bin/linker64\0" or not needed):
+        raise ValueError("Expected Android bionic executable with /system/bin/linker64")
 
 
 def verify_binary(data: bytes, version: str, arch="arm64"):
@@ -122,12 +140,12 @@ def verify_release(directory, root=ROOT):
     version = current_version(root)
     expected = {asset_name(arch) for arch in ARCHES}
     if set(read_checksums(directory / "SHA256SUMS")) != expected:
-        raise ValueError("Release checksums must contain exactly ARM64 and ARMv7 ZIPs")
+        raise ValueError("Release checksums must contain exactly the supported architecture ZIPs")
     for arch in ARCHES:
         path = directory / asset_name(arch)
         verify_package(path, manifest_for(root, arch), version, arch)
         verify_checksum(path)
-    print(f"Verified both release ZIPs ({version})")
+    print(f"Verified all {len(ARCHES)} release ZIPs ({version})")
 
 
 def main():

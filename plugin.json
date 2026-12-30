@@ -1,7 +1,7 @@
 {
   "id": "openclaw-async",
   "name": "OpenClaw Async",
-  "version": "0.3.1-dev.2",
+  "version": "0.3.1-rc.1",
   "description": "Общайтесь с агентами OpenClaw голосом. Задачи выполняются даже после завершения разговора.",
   "author": "NewFolk",
   "kind": "rust",

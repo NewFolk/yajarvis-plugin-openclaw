@@ -18,7 +18,7 @@ Use `python3 scripts/version.py next-dev` (or `set X.Y.Z-dev.N` for an intention
 2. Add the exact RC release notes section and describe hardware status/limitations honestly. Commit reviewed public files to `main` (only explicit paths; never `git add -A` on a private dev workspace).
 3. Run `bash scripts/release.sh rc`. It validates the committed version and clean tree, checks tags, pushes once and dispatches the release workflow once, then **exits**. It does not wait or read CI logs.
 
-GitHub Actions handles all tests, both architectures, QEMU, verified ZIPs, immutable tag and prerelease publication. Ordinary pushes do not launch duplicate builds. Dev/legacy beta versions cannot be published by the workflow. Public RCs do not appear as Latest in the community catalog. Install an RC manually over the existing plugin, without uninstalling.
+GitHub Actions handles all tests, all three architectures, Linux QEMU, verified ZIPs, immutable tag and prerelease publication. Ordinary pushes do not launch duplicate builds. Dev/legacy beta versions cannot be published by the workflow. Public RCs do not appear as Latest in the community catalog. Install an RC manually over the existing plugin, without uninstalling.
 
 The release script pushes the reviewed commit and passes its SHA to Actions. If the branch moves to another commit before dispatch resolves, the release check stops even if both commits have the same version. Review the new branch state before another dispatch.
 
@@ -28,7 +28,7 @@ The release script pushes the reviewed commit and passes its SHA to Actions. If 
 2. Write the stable changelog section, including `Hardware status:` describing what was actually tested and what remains unverified. Only version fields and documentation may change from the RC commit. Commit the reviewed files.
 3. Run `bash scripts/release.sh stable v0.2.5-rc.1`. The workflow requires that exact **published prerelease** and compares build inputs against its tag, rejecting changed runtime code, tests, build scripts, workflow or dependencies. It rebuilds and tests the final version (the embedded version must match).
 
-Do not treat mock/QEMU results as hardware acceptance. If code changes after RC, return to dev, publish a new RC and obtain new approval. No stable publication without explicit acceptance. The historical 0.2.4 architecture-only exception predates this policy.
+Do not treat mock/QEMU results or Android cross-compilation as hardware acceptance. The first Android RC requires feedback from a Station 1 tester before we consider stable promotion. If code changes after RC, return to dev, publish a new RC and obtain new approval. No stable publication without explicit acceptance. The historical 0.2.4 architecture-only exception predates this policy.
 
 Promotion resolves the exact tag in `refs/tags/`, checks the RC version in all three metadata files and compares its commit across the build and publish jobs. Both jobs check that the RC is still a published prerelease.
 
@@ -43,7 +43,7 @@ Promotion resolves the exact tag in `refs/tags/`, checks the RC version in all t
 ## Invariants
 
 - Active implementation: Rust/API 2. Preserve ID `openclaw-async`, pairing, settings, per-agent sessions and task journal. Do not modify the speaker firmware or replace Live mode.
-- `Cargo.toml`, `Cargo.lock`, `plugin.json`, binary version and changelog must match. Exact release ZIP names are `jarvis-plugin-arm64.zip` and `jarvis-plugin-armv7.zip`, plus shared `SHA256SUMS`.
+- `Cargo.toml`, `Cargo.lock`, `plugin.json`, binary version and changelog must match. Exact release ZIP names are `jarvis-plugin-arm64.zip`, `jarvis-plugin-armv7.zip` and `jarvis-plugin-android-arm64.zip`, plus shared `SHA256SUMS`.
 - Retain TLS checks, redacted logs, agent allowlist and no automatic replay of unknown-outcome jobs. `dialog.active` is optional and used only when a pending notice is eligible. Playback ACK is not guaranteed.
 - Never commit `AGENTS.md`, `.local/`, `dist/`, `target/`, generated drafts, credentials, private logs, or `docs/LOCAL_SETUP.md`. Never run actual user commands in automated tests.
 - YaJarvis ignores SemVer suffixes when comparing versions, so install the final stable ZIP over the same base RC manually; never uninstall to change channels.

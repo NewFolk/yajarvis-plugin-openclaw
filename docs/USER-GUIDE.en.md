@@ -19,7 +19,7 @@ Ordinary conversation stays with the voice assistant. When an external agent is 
 | Component | Requirements |
 |---|---|
 | YaJarvis | **0.11.9+** for this release. For older cores, use [0.2.4](https://github.com/NewFolk/yajarvis-plugin-openclaw/releases/tag/v0.2.4). |
-| Speaker | YaJarvis-compatible Linux ARM64/aarch64 or ARMv7 hard-float. ARM64 has physical-speaker acceptance; ARMv7 is a build/emulation target, not physically tested. |
+| Speaker | YaJarvis-compatible Linux ARM64/aarch64 or ARMv7 hard-float. ARM64 has physical-speaker acceptance; ARMv7 is a build/emulation target, not physically tested. The experimental Android ARM64 (API 23) target is intended for Station 1 with the compatible Android core port from [YaJarvis #138](https://github.com/newfpv/YaJarvis/pull/138). |
 | Gateway | Verified with OpenClaw 2026.11.12, WebSocket protocol 4. Other versions are not claimed tested. |
 | Voice | GPT-Live with tool calling. GPT-Live subscription can also use the optional experimental text backend. |
 
@@ -31,8 +31,11 @@ For a manual installation, download one ZIP from [GitHub Releases](https://githu
 
 | Architecture | File |
 |---|---|
-| ARM64 / aarch64 | `jarvis-plugin-arm64.zip` |
-| ARMv7 hard-float | `jarvis-plugin-armv7.zip` |
+| Linux ARM64 / aarch64 | `jarvis-plugin-arm64.zip` |
+| Linux ARMv7 hard-float | `jarvis-plugin-armv7.zip` |
+| Android ARM64 (Station 1, experimental) | `jarvis-plugin-android-arm64.zip` |
+
+On Android, use a core with the YaJarvis 0.11.9 plugin API and `android-arm64` support. Download the Android RC ZIP manually from its prerelease page. The Linux ARM64 ZIP is incompatible with Android.
 
 Verify the SHA256 in `SHA256SUMS`, then upload the installable ZIP through the plugin panel. GitHub's Source code archive is not an installable package.
 

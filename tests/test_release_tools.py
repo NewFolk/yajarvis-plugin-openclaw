@@ -148,6 +148,31 @@ def fake_elf(v, machine=None, p_type=1, arch="arm64", arm_flags=0x05000400, need
     return bytes(data) + f"YaJarvisOpenClaw/{v}|".encode()
 
 
+def fake_android(v, interpreter=b"/system/bin/linker64\0", e_type=3, needed=True, rpath=False):
+    """Minimal test fixture for Android PIE and dynamic program headers."""
+    header, phsize = 64, 56
+    interp_offset = header + 2 * phsize
+    dynamic_offset = interp_offset + len(interpreter)
+    entries = [(1, 0)] if needed else []
+    if rpath:
+        entries.append((29, 0))
+    entries.append((0, 0))
+    dynamic = b"".join(struct.pack("<qQ", tag, val) for tag, val in entries)
+    data = bytearray(interp_offset)
+    data[:6] = b"\x7fELF\x02\x01"
+    struct.pack_into("<HH", data, 16, e_type, 183)
+    struct.pack_into("<Q", data, 32, header)
+    struct.pack_into("<HH", data, 54, phsize, 2)
+    for off, p_type, file_offset, size in (
+        (header, 3, interp_offset, len(interpreter)),
+        (header + phsize, 2, dynamic_offset, len(dynamic)),
+    ):
+        struct.pack_into("<I", data, off, p_type)
+        struct.pack_into("<Q", data, off + 8, file_offset)
+        struct.pack_into("<Q", data, off + 32, size)
+    return bytes(data) + interpreter + dynamic + f"YaJarvisOpenClaw/{v}|".encode()
+
+
 class PackagerTests(unittest.TestCase):
     def test_rejects_wrong_arch_dynamic_loader_and_stale_version(self):
         package.verify_binary(fake_elf("1.2.3"), "1.2.3")
@@ -160,7 +185,7 @@ class PackagerTests(unittest.TestCase):
             package.verify_binary(fake_elf("1.2.3-dev.10"), "1.2.3-dev.1")
 
     def test_architecture_and_arm_hard_float(self):
-        for arch in package.ARCHES:
+        for arch in package.LINUX_ARCHES:
             with self.subTest(arch=arch):
                 package.verify_binary(fake_elf("1.2.3", arch=arch), "1.2.3", arch)
                 package.verify_binary(fake_elf("1.2.3", arch=arch, p_type=2), "1.2.3", arch)
@@ -175,14 +200,31 @@ class PackagerTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 package.verify_binary(fake_elf("1.2.3", arch="armv7", arm_flags=flags), "1.2.3", "armv7")
 
+    def test_android_requires_pie_bionic_linker_and_dynamic_dependencies(self):
+        package.verify_binary(fake_android("1.2.3"), "1.2.3", "android-arm64")
+        for invalid in (
+            fake_elf("1.2.3"),
+            fake_android("1.2.3", interpreter=b"/lib/ld-linux-aarch64.so.1\0"),
+            fake_android("1.2.3", e_type=2),
+            fake_android("1.2.3", needed=False),
+            fake_android("1.2.3", rpath=True),
+            fake_android("1.2.2"),
+        ):
+            with self.assertRaises(ValueError):
+                package.verify_binary(invalid, "1.2.3", "android-arm64")
+        with self.assertRaises(ValueError):
+            package.verify_binary(fake_android("1.2.3"), "1.2.3", "arm64")
+
     def test_manifests_differ_only_in_arch(self):
         m64 = json.loads(package.manifest_for(ROOT, "arm64"))
         m7 = json.loads(package.manifest_for(ROOT, "armv7"))
         self.assertEqual(m64["arch"], "arm64")
         self.assertEqual(m7["arch"], "armv7")
         self.assertEqual(m7, dict(m64, arch="armv7"))
+        android = json.loads(package.manifest_for(ROOT, "android-arm64"))
+        self.assertEqual(android, dict(m64, arch="android-arm64"))
 
-    def test_release_requires_both_verified_assets_and_checksums(self):
+    def test_release_requires_all_verified_assets_and_checksums(self):
         with tempfile.TemporaryDirectory() as d:
             directory = Path(d)
             v = version.current_version(ROOT)
@@ -193,16 +235,16 @@ class PackagerTests(unittest.TestCase):
                     info = zipfile.ZipInfo("plugin")
                     info.create_system = 3
                     info.external_attr = 0o100700 << 16
-                    z.writestr(info, fake_elf(v, arch=arch))
+                    z.writestr(info, fake_android(v) if arch == "android-arm64" else fake_elf(v, arch=arch))
                 package.update_checksum(path)
-                if arch == "arm64":
+                if arch != package.ARCHES[-1]:
                     with self.assertRaises(ValueError):
                         package.verify_release(directory)
             with contextlib.redirect_stdout(io.StringIO()):
                 package.verify_release(directory)
             sums = directory / "SHA256SUMS"
             saved = sums.read_text()
-            self.assertEqual(len(saved.splitlines()), 2)
+            self.assertEqual(len(saved.splitlines()), len(package.ARCHES))
             sums.write_text(saved + saved)
             with self.assertRaises(ValueError):
                 package.verify_release(directory)

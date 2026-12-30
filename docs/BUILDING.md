@@ -31,10 +31,21 @@ The result is `dist/<version>/jarvis-plugin-<arch>.zip` with `SHA256SUMS`. The s
 RUN_LOCAL_TESTS=1 bash scripts/build-dev.sh arm64
 ```
 
-For explicit local builds of both architectures, `bash scripts/build-arm64.sh arm64` and `bash scripts/build-arm64.sh armv7`; then `python3 scripts/package.py --verify-release "dist/$(python3 scripts/version.py check)"`. Public release packages must come from CI, not from local `dist/`.
+For explicit local builds, use `bash scripts/build-arm64.sh arm64` and/or `bash scripts/build-arm64.sh armv7`. Public release packages must come from CI, not from local `dist/`.
+
+### Experimental Android ARM64
+
+Station 1 needs an Android API 23 (bionic) build. This target requires the Android port of the YaJarvis core ([#138](https://github.com/newfpv/YaJarvis/pull/138)). CI pins NDK r27d (27.3.13750724). To build locally with NDK r25 or later installed:
+
+```sh
+rustup target add aarch64-linux-android
+ANDROID_NDK_HOME=/path/to/ndk sh scripts/android.sh
+```
+
+The script builds from the current source, verifies linkage, and creates the versioned Android ZIP and checksum using the common packager. It requires no previously downloaded Linux ZIP. After all three packages exist, use `python3 scripts/package.py --verify-release "dist/$(python3 scripts/version.py check)"` to validate the release set.
 
 ## Phases 2 and 3
 
-See [development and release policy](../CONTRIBUTING.md). Use `scripts/release.sh` to dispatch once; GitHub builds both Linux musl targets, runs native Rust and Python tests, executes the packaged binaries with QEMU and verifies the exact artifacts. A successful run publishes automatically. No polling and no local cross-build before dispatch.
+See [development and release policy](../CONTRIBUTING.md). Use `scripts/release.sh` to dispatch once; GitHub builds both Linux musl targets and the Android API 23 target, runs native Rust and Python tests, executes the two Linux packaged binaries with QEMU and verifies all three archives. Android linkage is checked at build time; QEMU does not provide the Android runtime for testing that package. A successful run publishes automatically. No polling and no local cross-build before dispatch.
 
 The [test status](TESTING.md) separates emulation, real hardware, and untested configurations.

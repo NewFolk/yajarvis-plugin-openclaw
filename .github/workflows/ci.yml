@@ -85,7 +85,7 @@ jobs:
       - name: Install pinned Rust toolchain
         id: rust
         run: |
-          rustup toolchain install 1.94.0 --profile minimal --target aarch64-unknown-linux-musl --target armv7-unknown-linux-musleabihf
+          rustup toolchain install 1.94.0 --profile minimal --target aarch64-unknown-linux-musl --target armv7-unknown-linux-musleabihf --target aarch64-linux-android
           rustup override set 1.94.0
       - name: Unit, WebSocket mock and native host RPC tests
         id: tests
@@ -102,6 +102,16 @@ jobs:
         run: |
           cargo zigbuild --locked --release --target aarch64-unknown-linux-musl
           cargo zigbuild --locked --release --target armv7-unknown-linux-musleabihf
+      - name: Build and verify Android ARM64 (API 23)
+        id: android
+        env:
+          NDK_VERSION: '27.3.13750724'
+        run: |
+          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/$NDK_VERSION"
+          if [[ ! -f "$ANDROID_NDK_HOME/source.properties" ]]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$NDK_VERSION"
+          fi
+          sh scripts/android.sh
       - name: Package and verify version, ELF, ZIP and checksum
         id: package
         env:
@@ -110,13 +120,13 @@ jobs:
           python3 scripts/package.py --arch arm64 --binary target/aarch64-unknown-linux-musl/release/plugin
           python3 scripts/package.py --arch armv7 --binary target/armv7-unknown-linux-musleabihf/release/plugin
           python3 scripts/package.py --verify-release "dist/$VERSION"
-          (cd "dist/$VERSION" && sha256sum -c SHA256SUMS && unzip -t jarvis-plugin-arm64.zip && unzip -t jarvis-plugin-armv7.zip)
+          (cd "dist/$VERSION" && sha256sum -c SHA256SUMS && for archive in jarvis-plugin-*.zip; do unzip -t "$archive" || exit; done)
       - name: Install QEMU user-mode emulators
         id: qemu
         run: |
           sudo apt-get update -q
           sudo apt-get install -y --no-install-recommends qemu-user
-      - name: Run framed RPC tests against both packaged executables
+      - name: Run framed RPC tests against both Linux packaged executables
         id: emulation
         env:
           VERSION: ${{ steps.version.outputs.version }}
@@ -136,6 +146,7 @@ jobs:
           path: |
             dist/${{ steps.version.outputs.version }}/jarvis-plugin-arm64.zip
             dist/${{ steps.version.outputs.version }}/jarvis-plugin-armv7.zip
+            dist/${{ steps.version.outputs.version }}/jarvis-plugin-android-arm64.zip
             dist/${{ steps.version.outputs.version }}/SHA256SUMS
           if-no-files-found: error
       - name: Summarize checks
@@ -154,6 +165,7 @@ jobs:
             echo '| Rust, WebSocket and host RPC | ${{ steps.tests.outcome }} |'
             echo '| Zig / cargo-zigbuild | ${{ steps.zig.outcome }} / ${{ steps.zigbuild.outcome }} |'
             echo '| ARM64 and ARMv7 builds | ${{ steps.build.outcome }} |'
+            echo '| Android ARM64 API 23 build and ELF | ${{ steps.android.outcome }} |'
             echo '| ZIP, ELF and checksums | ${{ steps.package.outcome }} |'
             echo '| QEMU installation | ${{ steps.qemu.outcome }} |'
             echo '| Packaged RPC under QEMU | ${{ steps.emulation.outcome }} |'
@@ -223,6 +235,6 @@ jobs:
           flags=(--latest)
           if [[ "$PHASE" = rc ]]; then flags=(--prerelease --latest=false); fi
           gh release create "$tag" \
-            release-artifacts/jarvis-plugin-arm64.zip release-artifacts/jarvis-plugin-armv7.zip release-artifacts/SHA256SUMS \
+            release-artifacts/jarvis-plugin-arm64.zip release-artifacts/jarvis-plugin-armv7.zip release-artifacts/jarvis-plugin-android-arm64.zip release-artifacts/SHA256SUMS \
             --repo "$GITHUB_REPOSITORY" --verify-tag --title "$tag" \
             --notes-file release-notes.md "${flags[@]}"
